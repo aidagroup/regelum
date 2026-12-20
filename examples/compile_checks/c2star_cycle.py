@@ -62,8 +62,9 @@ def main() -> None:
     try:
         dead = build_dead_cycle_system()
     except rg.CompileError as exc:
-        print("dead cycle: compile=False")
-        for issue in (*exc.report.issues, *exc.report.not_verified):
+        report = exc.report
+        print(f"dead cycle: compile={report.ok}, verified={report.verified}")
+        for issue in (*report.issues, *report.not_verified):
             print(f"{issue.location}: {issue.message}")
     else:
         report = dead.compile_report
@@ -72,11 +73,12 @@ def main() -> None:
     try:
         build_live_cycle_system()
     except rg.CompileError as exc:
-        print("live cycle: compile=False")
-        for issue in (*exc.report.issues, *exc.report.not_verified):
+        report = exc.report
+        print(f"live cycle: compile={report.ok}, verified={report.verified}")
+        for issue in (*report.issues, *report.not_verified):
             print(f"{issue.location}: {issue.message}")
         return
-    print("live cycle: compile=True")
+    print("live cycle: compile=True, verified=True")
 
 
 if __name__ == "__main__":
