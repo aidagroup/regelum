@@ -731,6 +731,23 @@ system.run(steps=30)
 Each tick starts from the initial phase again.
 State persists across ticks unless `reset()` is called.
 
+### Step history
+
+Every record returned by `step()` is also appended to `system.history`.
+By default the history keeps every record of the run.
+Long runs, such as a training loop of many ticks, bound it with
+`history_limit`:
+
+```python
+system = rg.PhasedReactiveSystem(phases=phases, history_limit=1000)  # last 1000 records
+system = rg.PhasedReactiveSystem(phases=phases, history_limit=0)  # keep none
+```
+
+`history_limit=None` (the default) keeps all records, a non-negative integer
+keeps the most recent records only, and `0` keeps none.
+The records returned by `step()` and the system state are the same for every
+setting.
+
 ### State access
 
 Use `snapshot()` to inspect current state.
@@ -778,6 +795,7 @@ update from `MediaSession` and the freshly committed bitrate.
 - Runtime follows compiled phase schedules.
 - State persists between ticks.
 - `reset()` clears state and history.
+- `history_limit` bounds the stored step records of long runs.
 - `step()` returns execution records.
 - `snapshot()` returns user-visible state; use `read(rg.Clock.time)` for clock
   fields.

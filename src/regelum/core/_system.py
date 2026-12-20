@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Iterable, Mapping
 from fractions import Fraction
 from typing import Any, cast
@@ -86,6 +87,12 @@ class PhasedReactiveSystem:
     ``require_verified=False`` to accept ``not_verified`` checks while still
     rejecting issues. ``strict=False`` builds the system for inspection and
     never raises; ``step()`` then refuses to run while the report has issues.
+
+    ``history_limit`` bounds the step records kept in ``history``: ``None``
+    (the default) keeps every record, a non-negative integer keeps only the
+    most recent ``history_limit`` records, and ``0`` keeps none. Long runs,
+    such as training loops with many ticks, use a small limit to keep the
+    memory of the run constant.
     """
 
     def __init__(
@@ -102,7 +109,11 @@ class PhasedReactiveSystem:
         c2star_max_depth: int = 64,
         strict: bool = True,
         require_verified: bool | None = None,
+        history_limit: int | None = None,
     ) -> None:
+        if history_limit is not None and history_limit < 0:
+            raise ValueError("history_limit must be None or a non-negative integer")
+        self.history_limit = history_limit
         self.phases = tuple(phases)
         self.nodes = _nodes_from_phases(self.phases)
         _deduplicate_implicit_node_names(self.nodes)
@@ -147,7 +158,7 @@ class PhasedReactiveSystem:
         self._phases_by_name = {phase.name: phase for phase in self.phases}
         self._phase_schedules = dict(self.compile_report.phase_schedules)
         self._state: dict[str, Any] = {}
-        self._history: list[StepRecord] = []
+        self._history: deque[StepRecord] = deque(maxlen=history_limit)
         self.reset()
 
     @property

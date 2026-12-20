@@ -35,6 +35,13 @@
   Annotations are resolved per field in the globals of their declaring module,
   so resolvable annotation-only ports and cross-module subclasses keep working.
 
+- `PhasedReactiveSystem(history_limit=...)` bounds the step records kept in
+  `system.history`: `None` (the default) keeps every record, a non-negative
+  integer keeps the most recent records, and `0` keeps none. Long runs use it
+  to keep their memory constant.
+- Optional dependency groups `torch` and `jax` for the reinforcement-learning
+  and network examples in `examples/`; the library itself imports neither.
+
 ### Changed
 
 - `base_dt="auto"` resolves to the greatest common divisor of explicit node
