@@ -271,14 +271,23 @@ suggesting the GCD.
 
 For a system with continuous dynamics, `auto` computes the greatest common
 divisor of all explicit discrete node `dt` values and all `ODESystem.dt`
-values. `ODESystem.dt` contributes to the common time grid; runtime integration
-still happens every tick over `base_dt`.
-Every node period must be an integer multiple of `base_dt`. If an explicit
-`base_dt` does not divide some node's `dt` (or `ODESystem.dt`), compilation
-records a `C-time` issue on that node with a message naming the node `dt` and
-`base_dt`; with `strict=True` this raises `CompileError`, and with
-`strict=False` the system can be constructed for inspection but `step()`
-refuses to run while the compile report has issues.
+values. `ODESystem.dt` contributes only to the common time grid; it is not the
+effective integration period, and runtime integration still happens every tick
+over `base_dt`. When `ODESystem.dt` differs from `base_dt`, compilation emits a
+warning at the `ODESystem` node id saying that `ODESystem.dt` only contributes
+to the time grid and the continuous phase integrates over `base_dt` every tick.
+When `base_dt="auto"` resolves to a value other than 1 and some ordinary node
+has no explicit `dt`, compilation also warns that those nodes run every
+`base_dt` and suggests setting `dt` explicitly.
+
+Every ordinary node's effective period must be an integer multiple of
+`base_dt`. An `ODESystem.dt` is checked for time-grid compatibility only (it
+must also be an integer multiple of `base_dt`). If an explicit `base_dt` does
+not divide some node's `dt` (or `ODESystem.dt`), compilation records a
+`C-time` issue on that node with a message naming the node `dt` and `base_dt`;
+with `strict=True` this raises `CompileError`, and with `strict=False` the
+system can be constructed for inspection but `step()` refuses to run while the
+compile report has issues.
 
 ```python
 controller = Controller(dt="0.01")
@@ -300,7 +309,8 @@ slow = Controller(dt=2)  # due on ticks 0, 2, 4, ...
 ```
 
 Continuous systems are not skipped by their own `dt`.
-Each `ODESystem` in the continuous phase integrates every tick on `base_dt`.
+Each `ODESystem` in the continuous phase integrates every tick on `base_dt`;
+`ODESystem.dt` only affects time-grid alignment and the `base_dt="auto"` GCD.
 This models sample-and-hold: slower discrete nodes update only on their
 schedule, and continuous dynamics read their held state values between those
 updates.

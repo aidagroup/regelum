@@ -55,6 +55,7 @@ from regelum.core._checks import (
     _node_connections,
     _nodes_from_phases,
     _ode_system_dt,
+    _ode_system_dt_warnings,
     _ode_system_nodes,
     _phase_dependency_edges,
     _phase_ref_name,
@@ -419,8 +420,14 @@ class PhasedReactiveSystem:
                     for node in self.nodes
                     if getattr(node, "_schedule_dt", None) is not None and not _is_ode_system(node)
                 ),
+                has_nodes_without_dt=any(
+                    not _is_ode_system(node) and getattr(node, "_schedule_dt", None) is None
+                    for phase in self.phases
+                    for node in phase.nodes
+                ),
             )
         )
+        warnings.extend(_ode_system_dt_warnings(self.nodes, base_dt=self._base_dt))
         completeness_issues = _check_phase_graph_completeness(
             self.phases,
             self.nodes,

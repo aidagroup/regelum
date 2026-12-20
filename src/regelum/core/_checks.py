@@ -898,20 +898,59 @@ def _schedule_warnings(
     requested_base_dt: BaseTimeStep,
     continuous: bool,
     explicit_dts: tuple[Fraction, ...],
+    has_nodes_without_dt: bool,
 ) -> list[CompileIssue]:
+    warnings: list[CompileIssue] = []
+    if requested_base_dt == "auto" and base_dt != Fraction(1, 1) and has_nodes_without_dt:
+        warnings.append(
+            CompileIssue(
+                location="base_dt",
+                message=(
+                    f"nodes without dt run every base_dt={base_dt}; set dt explicitly "
+                    "to keep the previous schedule"
+                ),
+            )
+        )
+        return warnings
     if continuous or not explicit_dts:
-        return []
+        return warnings
     # base_dt="auto" resolves to the GCD of the explicit node dt values, so only
     # an explicit base_dt can be finer than that GCD and create idle ticks.
     common = _gcd_fraction(explicit_dts)
     if requested_base_dt == "auto" or common <= base_dt:
-        return []
+        return warnings
     message = (
         f"explicit base_dt={base_dt} creates idle ticks because all explicit node dt "
         f'values are multiples of {common}. Set base_dt={common!s} (or base_dt="auto") '
         "if this is not intentional."
     )
-    return [CompileIssue(location="base_dt", message=message)]
+    warnings.append(CompileIssue(location="base_dt", message=message))
+    return warnings
+
+
+def _ode_system_dt_warnings(
+    nodes: tuple[Node, ...],
+    *,
+    base_dt: Fraction,
+) -> list[CompileIssue]:
+    warnings: list[CompileIssue] = []
+    for node in nodes:
+        if not _is_ode_system(node):
+            continue
+        ode_dt = _ode_system_dt(node)
+        if ode_dt == base_dt:
+            continue
+        warnings.append(
+            CompileIssue(
+                location=node.node_id,
+                message=(
+                    f"ODESystem.dt={ode_dt} differs from base_dt={base_dt}; "
+                    "ODESystem.dt only contributes to the time grid; the continuous "
+                    f"phase integrates over base_dt={base_dt} every tick"
+                ),
+            )
+        )
+    return warnings
 
 
 def _phase_ref_name(phase_ref: PhaseRef) -> str | None:

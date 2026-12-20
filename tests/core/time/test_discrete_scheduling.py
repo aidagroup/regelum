@@ -195,7 +195,41 @@ def test_auto_base_dt_includes_ode_and_discrete_periods() -> None:
     assert system.base_dt == Fraction(1, 20)
     assert system._period_ticks["controller"] == 5
     assert system.compile_report.checks["C-time"] == "verified"
-    assert not system.compile_report.warnings
+    assert [warning.message for warning in system.compile_report.warnings] == [
+        "ODESystem.dt=1/10 differs from base_dt=1/20; ODESystem.dt only contributes to the "
+        "time grid; the continuous phase integrates over base_dt=1/20 every tick"
+    ]
+
+
+def test_auto_base_dt_warns_when_nodes_without_dt_are_rescheduled() -> None:
+    slow = ScheduledCounter(name="slow", dt=5)
+    every_tick = ScheduledCounter(name="every_tick")
+
+    system = _one_phase_system(slow, every_tick)
+    system.run(steps=2)
+
+    assert system.base_dt == Fraction(5, 1)
+    assert [warning.message for warning in system.compile_report.warnings] == [
+        "nodes without dt run every base_dt=5; set dt explicitly to keep the previous schedule"
+    ]
+    assert (slow.count, every_tick.count) == (2, 2)
+
+
+def test_ode_system_dt_equal_to_base_dt_does_not_warn() -> None:
+    ode = rg.ODESystem(nodes=(ConstantIntegrator(),), dt="0.1")
+    system = rg.PhasedReactiveSystem(
+        phases=[
+            rg.Phase(
+                "plant",
+                nodes=(ode,),
+                transitions=(rg.Goto(rg.terminate),),
+                is_initial=True,
+            )
+        ]
+    )
+
+    assert system.base_dt == Fraction(1, 10)
+    assert system.compile_report.warnings == ()
 
 
 def test_explicit_base_dt_finer_than_all_node_periods_only_warns() -> None:
