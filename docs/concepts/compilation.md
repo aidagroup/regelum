@@ -156,6 +156,18 @@ Current Regelum checks these items concretely:
 - **Transition structure.** `Goto` cannot be mixed with `If` / `ElseIf` /
   `Else` chains. `ElseIf` and `Else` must follow an open `If` chain, and a
   chain cannot continue after `Else`.
+- **Required initial state.** A state variable without `rg.var(init=...)` and
+  without a constructor `initial_state` override is reported as a consistency
+  issue when it may be read before it is written along a reachable phase
+  schedule. That includes an input that reads a variable from a later phase or
+  from a node that has not run yet in the first tick (a one-tick delay across
+  phases), a self-read input, and a previous-State parameter of `update`,
+  which receives every state variable of the node from the start of the tick.
+  The issue location is the state variable path; its message names the node,
+  the state variable, and the reading input or `update` parameter, and advises
+  `rg.var(init=...)` or `initial_state`. Reads through `state_snapshot` or
+  inside callable guard bodies are not inspected, and symbolic guards are not
+  part of this analysis.
 - **C1 phase schedulability.** For each phase, Regelum builds edges from each
   active node to active nodes that read its state in the same phase. The phase
   is accepted only if those edges admit a topological order. The resolved order
@@ -362,10 +374,11 @@ Read this output as follows:
   reads `Decoder.State.fetched_seconds` and the logger reads the session state.
 - `minimal_initial_state_vars` is the smallest set of state variables that must
   have a tick-zero value for this compiled graph.
-- `required_initial_state_vars` maps each such state variable to the inputs
-  that may read it before it is written in the current tick. The map is not an
-  error by itself: in this example all three variables have `rg.var(init=...)`,
-  so the constructor can initialize them automatically.
+- `required_initial_state_vars` maps each such state variable to the inputs or
+  previous-State `update` parameters that may read it before it is written in
+  the current tick. The map is not an error by itself: in this example all
+  three variables have `rg.var(init=...)`, so the constructor can initialize
+  them automatically.
 
 `report.verified` is true when there are no issues and no `not_verified`
 entries. `report.summary()` gives a short human-readable account:
@@ -422,9 +435,12 @@ Those values may come from `rg.var(init=...)`, from a callable initializer, or
 from a runtime `initial_state` override.
 
 `required_initial_state_vars` tells you which state variables are read before
-they are guaranteed to be written by the compiled phase schedule.
+they are guaranteed to be written by the compiled phase schedule, either by a
+declared input or by a previous-State `update` parameter.
 If any of those variables has no declared `init` and no runtime override,
-Regelum reports an issue.
+Regelum reports an issue whose message names the node, the state variable and
+the reader and tells you to declare an initial value with `rg.var(init=...)`
+or pass `initial_state`.
 You can use that list to build an `initial_state` mapping:
 
 ```python

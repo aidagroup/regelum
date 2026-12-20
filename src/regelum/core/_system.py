@@ -75,9 +75,9 @@ class PhasedReactiveSystem:
     considered by the termination check; ``c2star_max_depth`` caps that depth
     (default 64). Both count transitions, not complete cycle traversals.
     Only an UNSAT result certifies a cyclic component. Uncertified components
-    are reported as ``not_verified`` (or as an issue when SAT reaches the
-    finite stopping bound). ``max_phase_steps`` is a separate runtime limit,
-    not a solver budget.
+    are reported as ``not_verified``, including when SAT reaches the finite
+    stopping bound. ``max_phase_steps`` is a separate runtime limit, not a
+    solver budget.
 
     Every check instance ends as ``verified``, ``not_verified``, or ``failed``
     (see ``CompileReport.checks``). ``strict=True`` (the default) raises
@@ -646,6 +646,9 @@ class PhasedReactiveSystem:
             )
             for node in self.nodes
         }
+        node_previous_state_parameters = {
+            node.node_id: node.__class__._update_state_parameter_names for node in self.nodes
+        }
         seen: set[tuple[str, frozenset[str]]] = set()
         stack: list[tuple[str, frozenset[str]]] = [(self.initial_phase, frozenset())]
 
@@ -669,6 +672,11 @@ class PhasedReactiveSystem:
                         and source_path not in written
                     ):
                         issues.setdefault(source_path, set()).add(input_path)
+                for parameter_name in node_previous_state_parameters.get(node_id, ()):
+                    reader = f"{node_id}.update({parameter_name})"
+                    for state_path in node_state_vars.get(node_id, ()):
+                        if state_path not in written:
+                            issues.setdefault(state_path, set()).add(reader)
                 written.update(node_state_vars.get(node_id, ()))
 
             for transition in phase.transitions:

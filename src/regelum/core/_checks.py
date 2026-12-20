@@ -199,7 +199,11 @@ def _required_initial_issues(
     return [
         CompileIssue(
             location=source_path,
-            message=(f"state variable initial value is required before first read by {readers}"),
+            message=(
+                f"state variable {source_path!r} has no initial value and is read "
+                f"before it is written by {readers}; declare an initial value with "
+                "rg.var(init=...) or pass initial_state"
+            ),
         )
         for source_path, readers in required_initial_state_vars.items()
     ]

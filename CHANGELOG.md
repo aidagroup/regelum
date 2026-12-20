@@ -47,6 +47,15 @@
   `consistency` issues naming the field, annotation, and resolution error.
   Annotations are resolved per field in the globals of their declaring module,
   so resolvable annotation-only ports and cross-module subclasses keep working.
+- Compile-time detection of missing initial values for state read through a
+  previous-State `update` parameter (for example `def update(self, prev_state:
+  State)`), which previously failed only on the first tick with a runtime
+  error. Such a state variable is also listed in `required_initial_state_vars`
+  with the reading parameter, and the issue names the node, state variable and
+  parameter and advises `rg.var(init=...)` or `initial_state`. The same issue
+  message now explicitly names the variable and how to declare an initial
+  value for inputs read before their writer runs across phases or from the
+  node itself.
 
 - `PhasedReactiveSystem(history_limit=...)` bounds the step records kept in
   `system.history`: `None` (the default) keeps every record, a non-negative
