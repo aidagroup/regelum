@@ -614,7 +614,7 @@ flowchart LR
 Both phases write the same guard-relevant state variable, `Mode.flag`.
 Under the compile-time abstraction, an update method may produce any
 type-correct value for its state variable. Z3 can therefore find a witness in
-which `Mode.flag` remains true on every traversal. Regelum rejects the cycle:
+which `Mode.flag` remains true on every traversal. Regelum records this C2* result as `not_verified` with the bounded-path witness:
 
 ??? example "Full code listing: `examples/compile_checks/c2star_cycle.py`"
 
@@ -628,7 +628,9 @@ SCC {a, b}: C2*: path of length N_S=4 exists in the declared-interface abstracti
 
 Here `R_S=['Mode.flag']`: the component controls the same state
 variable that its continuation guards read. Since the two-phase cycle can keep
-choosing values that satisfy the cycle guards, it is a possible infinite loop.
+choosing values that satisfy the cycle guards, the declared-interface
+abstraction admits a path of length `N_S`; C2* marks termination as not
+certified (`not_verified`) and strict mode rejects the system.
 
 ### Plain C2 Violation: An Unconditional Cycle
 
@@ -646,7 +648,7 @@ flowchart LR
 ```
 
 There is no guard that can block re-entry.
-C2 fails because the phase graph is cyclic, and C2* also fails immediately:
+C2 fails because the phase graph is cyclic. C2* finds a path of length `N_S=2` in the declared-interface abstraction and records `not_verified` because termination cannot be certified:
 
 ??? example "Full code listing: `examples/compile_checks/unconditional_cycle.py`"
 

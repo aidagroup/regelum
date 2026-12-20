@@ -4,12 +4,16 @@
 
 ### Added
 
+- Support for Python 3.10 through 3.15. Annotation handling is PEP 649/749
+  aware, so node classes and methods resolve annotations on Python 3.14 and
+  3.15 without eager evaluation.
 - Three-valued compile check outcomes: `CompileReport.not_verified` lists
   checks that could not be completed, and `CompileReport.checks` maps each
   check instance (`consistency`, `C-time`, `continuous-phase-contract`,
   `C2*:{...}`, `C3:<phase>`, `C1:<phase>`) to `verified`, `not_verified`, or
-  `failed`. Duplicate phase names get distinct check keys (`name#2`, ...)
-  instead of overwriting earlier entries.
+  `failed`. Duplicate phase names get distinct, collision-free check keys
+  (`name#2`, ...) instead of overwriting earlier entries, even when another
+  phase is literally named like a suffixed key (`a#2`).
 - `CompileReport.verified` is true only when there are no issues and no
   `not_verified` entries; `compile_report.ok` still means only "no issues".
   `CompileReport.check_counts` and `CompileReport.summary()` give a compact
@@ -25,10 +29,11 @@
   - when `ODESystem.dt` differs from `base_dt`, warning that `ODESystem.dt`
     only contributes to the time grid while the continuous phase integrates
     over `base_dt` every tick.
-- Unresolvable type annotations on `State`, `Inputs`, `update` parameters,
-  and `ODENode.dstate` are reported as `consistency` issues naming the field,
-  annotation, and resolution error. Annotations are resolved per field, so
-  resolvable annotation-only ports keep working.
+- Unresolvable type annotations on `State`, `Inputs`, `update` parameters
+  (including inherited `update` methods), and `ODENode.dstate` are reported as
+  `consistency` issues naming the field, annotation, and resolution error.
+  Annotations are resolved per field in the globals of their declaring module,
+  so resolvable annotation-only ports and cross-module subclasses keep working.
 
 ### Changed
 
@@ -57,13 +62,21 @@
 - C3 is marked `not_verified` when the transition structure has warnings or
   issues (for example a lone `Else`), with the reason recorded.
 - Mixed symbolic/callable transition chains name the callable guard in
-  `not_verified` messages and no longer advise converting a guard that is
-  already symbolic.
+  `not_verified` messages. The advice to use a symbolic `rg.V(...)` guard is
+  given only when the failing guard is actually callable; a symbolic branch in
+  a mixed chain reports that it has no finite domain, and `Else` does not
+  repeat a previous guard's reason as a separate entry.
 - Examples that printed `compile ok` now also print `verified`; rejected C2*
   examples print their `not_verified` diagnostics.
 
 ### Migration from 0.4.x
 
+- **Annotations must be resolvable from the declaring module.** Class and
+  method annotations, including an inherited `update`, are resolved in the
+  globals of the module that declares them (PEP 649/749 aware). Import the
+  names used in annotations in the module that declares the field or method;
+  an annotation that cannot be resolved from its declaring module is a
+  `consistency` issue.
 - **`base_dt="auto"` is now the GCD** of explicit node `dt`/`ODESystem.dt`
   values (1 if none). Nodes without an explicit `dt` run every resolved
   `base_dt`; set `dt` explicitly on those nodes or pass an explicit `base_dt`
