@@ -1311,7 +1311,7 @@ def _check_c3_for_phase(
             state = _SampledState(values, unsampled)
             reason: str | None = None
             try:
-                enabled_flag = _evaluate_guard(transition.predicate, state)
+                enabled_flag = _evaluate_guard(transition.predicate, cast(StateSnapshot, state))
             except Exception as exc:
                 reason = _unevaluable_guard_message(exc, unsampled, **context)
             else:
