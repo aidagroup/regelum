@@ -945,6 +945,98 @@ def test_compile_report_summary_lists_check_outcomes() -> None:
     )
 
 
+def test_compile_report_format_and_summary_with_issues_not_verified_and_warnings() -> None:
+    class Slow(rg.Node):
+        dt = 5
+
+        class State(rg.NodeState):
+            value: int = rg.var(init=0)
+
+        def update(self) -> State:
+            return self.State(value=0)
+
+    phases = [
+        rg.Phase(
+            "select",
+            nodes=(Slow(), FloatState(), Flag()),
+            transitions=(
+                rg.If(
+                    lambda state: state["FloatState.value"] > 0.0,
+                    "nowhere",
+                    name="check",
+                ),
+            ),
+            is_initial=True,
+        )
+    ]
+    report = rg.PhasedReactiveSystem(phases=phases, strict=False).compile_report
+
+    issue = "select.check: unknown phase target 'nowhere'"
+    unverified = (
+        "select.check: C3 not verified: guard reads 'FloatState.value', which has no "
+        "finite domain; declare a finite domain for it or use a symbolic rg.V(...) guard"
+    )
+    warning = (
+        "base_dt: nodes without dt run every base_dt=5; set dt explicitly to keep the "
+        "previous schedule"
+    )
+    assert report.format().splitlines() == [
+        "ok = False",
+        "verified = False",
+        f"issues = {(issue,)!r}",
+        f"warnings = {(warning,)!r}",
+        f"not_verified = {(unverified,)!r}",
+        "checks = {'consistency': 'failed', 'C-time': 'verified', "
+        "'C3:select': 'not_verified', 'C1:select': 'verified'}",
+        "check_counts = {'verified': 2, 'not_verified': 1, 'failed': 1}",
+        "minimal_initial_state_vars = ()",
+        "state_vars_without_initial = ()",
+        "required_initial_state_vars = {}",
+        "phase_schedules = {'select': ('Slow', 'FloatState', 'Flag')}",
+        "phase_dependency_edges = {'select': ()}",
+    ]
+    assert report.summary() == "\n".join(
+        [
+            "compile report: failed; checks: 2 verified, 1 not verified, 1 failed",
+            "  consistency  failed",
+            "  C-time       verified",
+            "  C3:select    not verified",
+            "  C1:select    verified",
+            "issues:",
+            f"  {issue}",
+            "not verified:",
+            f"  {unverified}",
+            "warnings:",
+            f"  {warning}",
+        ]
+    )
+
+
+def test_non_strict_step_and_run_refuse_when_report_has_issues() -> None:
+    system = rg.PhasedReactiveSystem(
+        phases=[
+            rg.Phase(
+                "select",
+                nodes=(Flag(),),
+                transitions=(rg.Goto("nowhere", name="goto"),),
+                is_initial=True,
+            )
+        ],
+        strict=False,
+    )
+    expected = (
+        "Cannot step(): compile report is not ok: select.goto: unknown phase target 'nowhere'"
+    )
+
+    with pytest.raises(RuntimeError) as step_exc:
+        system.step()
+    assert str(step_exc.value) == expected
+
+    with pytest.raises(RuntimeError) as run_exc:
+        system.run(1)
+    assert str(run_exc.value) == expected
+
+
 def test_compile_report_summary_of_failed_system_lists_issues_and_warnings() -> None:
     report = _inspect(
         Flag(),

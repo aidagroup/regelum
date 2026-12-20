@@ -1,6 +1,8 @@
 import pytest
+import z3
 
 import regelum as rg
+from regelum.core import _checks
 from tests.core.time._support import ConstantIntegrator
 
 
@@ -324,4 +326,91 @@ def test_continuous_contract_rejects_deep_branch_that_can_skip_plant_after_rejoi
     assert any(
         "a -> b1 -> c1" in issue.location and "without reaching a continuous phase" in issue.message
         for issue in exc_info.value.report.issues
+    )
+
+
+def test_continuous_contract_reports_solver_unknown_as_not_verified(monkeypatch) -> None:
+    class UnknownSolver:
+        def add(self, *args) -> None:
+            pass
+
+        def check(self):
+            return z3.unknown
+
+        def reason_unknown(self) -> str:
+            return "test resource limit"
+
+    monkeypatch.setattr(_checks.z3, "Solver", UnknownSolver)
+    ode = rg.ODESystem(nodes=(ConstantIntegrator(),), dt="0.1")
+    phases = [
+        rg.Phase(
+            "plant",
+            nodes=(ode,),
+            transitions=(rg.Goto(rg.terminate),),
+            is_initial=True,
+        )
+    ]
+
+    report = rg.PhasedReactiveSystem(phases=phases, strict=False).compile_report
+
+    assert report.checks["continuous-phase-contract"] == "not_verified"
+    assert any(
+        issue.location == "plant.goto"
+        and issue.message == "continuous phase contract not verified: solver UNKNOWN"
+        for issue in report.not_verified
+    )
+
+
+def test_continuous_contract_reports_encoding_exception_as_not_verified(monkeypatch) -> None:
+    def broken_guard(*args, **kwargs):
+        raise ValueError("bad encoding")
+
+    monkeypatch.setattr(_checks, "_z3_guard_for_transition", broken_guard)
+    ode = rg.ODESystem(nodes=(ConstantIntegrator(),), dt="0.1")
+    phases = [
+        rg.Phase(
+            "plant",
+            nodes=(ode,),
+            transitions=(rg.Goto(rg.terminate),),
+            is_initial=True,
+        )
+    ]
+
+    report = rg.PhasedReactiveSystem(phases=phases, strict=False).compile_report
+
+    assert report.checks["continuous-phase-contract"] == "not_verified"
+    assert [(issue.location, issue.message) for issue in report.not_verified] == [
+        (
+            "plant.goto",
+            "continuous phase contract not verified: check failed: bad encoding",
+        )
+    ]
+
+
+def test_continuous_contract_reports_undeclared_initial_phase() -> None:
+    ode = rg.ODESystem(nodes=(ConstantIntegrator(),), dt="0.1")
+    phases = [
+        rg.Phase(
+            "plant",
+            nodes=(ode,),
+            transitions=(rg.Goto(rg.terminate),),
+            is_initial=True,
+        )
+    ]
+
+    report = rg.PhasedReactiveSystem(
+        phases=phases,
+        initial_phase="missing",
+        strict=False,
+    ).compile_report
+
+    assert report.checks["continuous-phase-contract"] == "not_verified"
+    assert any(
+        issue.location == "missing" and issue.message == "initial phase is not declared"
+        for issue in report.issues
+    )
+    assert any(
+        issue.location == "phases"
+        and issue.message == "continuous phase contract not verified: initial phase is not declared"
+        for issue in report.not_verified
     )
