@@ -801,13 +801,62 @@ def test_non_strict_mode_reports_issues_and_not_verified_without_raising() -> No
     assert _messages(system.compile_report) == [UNVERIFIED_MESSAGE]
 
 
-def test_non_strict_mode_can_still_require_verified_checks() -> None:
-    with pytest.raises(rg.CompileError):
+def test_non_strict_mode_cannot_require_verified_checks() -> None:
+    with pytest.raises(ValueError) as exc_info:
         rg.PhasedReactiveSystem(
             phases=_phases(Flag(), transitions=UNVERIFIED),
             strict=False,
             require_verified=True,
         )
+
+    assert str(exc_info.value) == (
+        "require_verified=True cannot be combined with strict=False; use strict=True "
+        "(the default) to require verified checks, or require_verified=False with "
+        "strict=False to inspect the report"
+    )
+
+
+def test_c3_is_not_verified_when_transition_structure_has_issues() -> None:
+    report = _inspect(Flag(), transitions=(rg.Else(rg.terminate, name="lone-else"),))
+
+    assert not report.ok
+    assert not report.verified
+    assert report.checks["C3:select"] == "not_verified"
+    assert report.checks["consistency"] == "failed"
+    assert [issue.message for issue in report.issues] == ["Else must follow If or ElseIf"]
+    assert _messages(report) == [
+        "select: C3 not verified: transition structure is invalid "
+        "(C3 is skipped when a transition chain is malformed)"
+    ]
+
+
+def test_duplicate_phase_names_keep_distinct_check_keys() -> None:
+    phases = [
+        rg.Phase(
+            "same",
+            nodes=(Flag(),),
+            transitions=(rg.Goto(rg.terminate),),
+            is_initial=True,
+        ),
+        rg.Phase(
+            "same",
+            nodes=(),
+            transitions=(rg.Goto(rg.terminate),),
+        ),
+    ]
+    report = rg.PhasedReactiveSystem(phases=phases, strict=False).compile_report
+
+    assert not report.ok
+    assert any(
+        issue.location == "same" and issue.message == "phase is declared more than once"
+        for issue in report.issues
+    )
+    assert report.checks["C3:same"] == "verified"
+    assert report.checks["C3:same#2"] == "verified"
+    assert report.checks["C1:same"] == "verified"
+    assert report.checks["C1:same#2"] == "verified"
+    assert sum(1 for key in report.checks if key.startswith("C3:")) == 2
+    assert sum(1 for key in report.checks if key.startswith("C1:")) == 2
 
 
 def test_compile_error_lists_issues_before_not_verified_entries() -> None:

@@ -53,7 +53,8 @@ A strict system runs only when every check is verified: with `strict=True` (the
 default), the constructor raises `CompileError` when `compile_report.issues` or
 `compile_report.not_verified` is non-empty. Pass `require_verified=False` to
 accept `not_verified` checks while still rejecting issues, or `strict=False` to
-build the system for inspection.
+build the system for inspection. `strict=False, require_verified=True` raises
+`ValueError` in the constructor.
 A system built with `strict=False` refuses `step()` while its report has issues.
 
 Before the three-valued report existed, strict mode already rejected the

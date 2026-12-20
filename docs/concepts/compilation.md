@@ -169,7 +169,9 @@ Current Regelum checks these items concretely:
   enabled. If the check cannot be completed (a callable guard reads a variable
   without a finite domain, the sample limit is exceeded, a guard raises, the
   solver returns UNKNOWN, or the encoding is unsupported), it is marked
-  `not_verified`, never passed.
+  `not_verified`, never passed. If the transition structure itself is malformed
+  (for example a lone `Else`), C3 is skipped and marked `not_verified` with the
+  reason.
 - **C2 and C2* tick termination.** An acyclic graph passes immediately.
   Otherwise, iterative SCC traversal finds the cyclic components and Z3 checks
   bounded internal paths as described above. No simple cycles are enumerated.
@@ -276,14 +278,16 @@ A strict system runs only when every check is verified: with `strict=True` (the
 default), the constructor raises `CompileError` when `compile_report.issues` or
 `compile_report.not_verified` is non-empty. Pass `require_verified=False` to
 accept `not_verified` checks while still rejecting issues, or `strict=False` to
-build the system for inspection.
+build the system for inspection. The combination `strict=False,
+require_verified=True` is contradictory and raises `ValueError` in the
+constructor.
 
 | Constructor arguments | Issues | `not_verified` entries |
 | --- | --- | --- |
 | default (`strict=True`) | raise `CompileError` | raise `CompileError` |
 | `strict=True, require_verified=False` | raise `CompileError` | reported only |
 | `strict=False` | reported only | reported only |
-| `strict=False, require_verified=True` | reported only | raise `CompileError` |
+| `strict=False, require_verified=True` | `ValueError` in constructor | `ValueError` in constructor |
 
 A system built with `strict=False` refuses `step()` while its report has issues.
 

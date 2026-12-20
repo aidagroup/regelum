@@ -111,6 +111,12 @@ class PhasedReactiveSystem:
         self.max_phase_steps = max_phase_steps
         self.c2star_depth = c2star_depth
         self.c2star_max_depth = c2star_max_depth
+        if strict is False and require_verified is True:
+            raise ValueError(
+                "require_verified=True cannot be combined with strict=False; use strict=True "
+                "(the default) to require verified checks, or require_verified=False with "
+                "strict=False to inspect the report"
+            )
         self.strict = strict
         self.require_verified = strict if require_verified is None else require_verified
         self._requested_base_dt = base_dt
@@ -479,7 +485,11 @@ class PhasedReactiveSystem:
             check_issues.extend(c2_result.issues)
             not_verified.extend(c2_result.not_verified)
             checks[check_name] = c2_result.status
+        phase_occurrences: dict[str, int] = {}
         for phase in self.phases:
+            occurrence = phase_occurrences.get(phase.name, 0) + 1
+            phase_occurrences[phase.name] = occurrence
+            check_phase_name = phase.name if occurrence == 1 else f"{phase.name}#{occurrence}"
             phase_node_ids = self._phase_node_ids(phase)
             if not phase.transitions:
                 no_transitions = CompileIssue(
@@ -488,7 +498,7 @@ class PhasedReactiveSystem:
                 )
                 issues.append(no_transitions)
                 check_issues.append(no_transitions)
-                checks[f"C3:{phase.name}"] = "failed"
+                checks[f"C3:{check_phase_name}"] = "failed"
             for transition in phase.transitions:
                 target = _phase_ref_name(transition.target)
                 if target is not None and target not in phase_name_set:
@@ -514,8 +524,19 @@ class PhasedReactiveSystem:
                     and issue.message.startswith("unknown guard variable")
                 )
             )
-            if transition_warnings:
-                checks[f"C3:{phase.name}"] = "not_verified"
+            if transition_issues:
+                checks[f"C3:{check_phase_name}"] = "not_verified"
+                not_verified.append(
+                    CompileIssue(
+                        location=phase.name,
+                        message=(
+                            "C3 not verified: transition structure is invalid "
+                            "(C3 is skipped when a transition chain is malformed)"
+                        ),
+                    )
+                )
+            elif transition_warnings:
+                checks[f"C3:{check_phase_name}"] = "not_verified"
                 not_verified.append(
                     CompileIssue(
                         location=phase.name,
@@ -530,7 +551,7 @@ class PhasedReactiveSystem:
                 issues.extend(c3_result.issues)
                 check_issues.extend(c3_result.issues)
                 not_verified.extend(c3_result.not_verified)
-                checks[f"C3:{phase.name}"] = c3_result.status
+                checks[f"C3:{check_phase_name}"] = c3_result.status
             dependency_edges = _phase_dependency_edges(phase_node_ids, report.inputs)
             phase_dependency_edges[phase.name] = tuple(dependency_edges)
             schedule = _topological_order(phase_node_ids, dependency_edges)
@@ -543,10 +564,10 @@ class PhasedReactiveSystem:
                 issues.append(c1_issue)
                 check_issues.append(c1_issue)
                 phase_schedules[phase.name] = phase_node_ids
-                checks[f"C1:{phase.name}"] = "failed"
+                checks[f"C1:{check_phase_name}"] = "failed"
             else:
                 phase_schedules[phase.name] = schedule
-                checks[f"C1:{phase.name}"] = "verified"
+                checks[f"C1:{check_phase_name}"] = "verified"
         required_initial_state_vars = self._required_initial_state_vars(
             report.inputs,
             phase_schedules,
