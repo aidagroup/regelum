@@ -76,7 +76,7 @@ def build_system(
     phases: list[rg.Phase] = []
     for index in range(max_steps):
         is_last = index == max_steps - 1
-        next_target = None if is_last else f"step_{index + 1}"
+        next_target = rg.terminate if is_last else f"step_{index + 1}"
         phases.append(
             rg.Phase(
                 name=f"step_{index}",

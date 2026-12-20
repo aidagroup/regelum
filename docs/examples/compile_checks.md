@@ -64,7 +64,7 @@ Each phase evaluates the same symbolic guard
 
 - if `early_exit` is true, the transition terminates the tick;
 - if `~early_exit` is true, the transition goes to the next phase; on the last
-  phase `next_target` is `None`, which terminates the tick as well.
+  phase `next_target` is `rg.terminate`, which ends the tick as well.
 
 ```mermaid
 flowchart LR
