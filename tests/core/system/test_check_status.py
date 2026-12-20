@@ -221,6 +221,20 @@ def test_check_result_status_precedence() -> None:
     assert result.status == "failed"
 
 
+def test_c3_else_branch_does_not_repeat_the_reason_of_the_guard_it_negates() -> None:
+    report = _inspect(
+        FloatState(),
+        transitions=(
+            rg.If(lambda state: state["FloatState.value"] > 0.0, rg.terminate, name="positive"),
+            rg.Else(rg.terminate, name="otherwise"),
+        ),
+    )
+
+    assert _messages(report) == [
+        f"select.positive: C3 not verified: guard reads 'FloatState.value', {NO_FINITE_DOMAIN}"
+    ]
+
+
 # --- C3 with symbolic guards ----------------------------------------------------------------
 
 

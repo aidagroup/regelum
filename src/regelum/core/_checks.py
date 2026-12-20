@@ -1247,7 +1247,10 @@ def _check_c3_for_phase(
         return result
 
     unsampled = frozenset((*unsampled_paths, *SYSTEM_OUTPUTS))
-    reported: set[str] = set()
+    # One entry per transition; an Else/ElseIf guard that fails only because it
+    # negates an earlier guard repeats that guard's reason and is not listed again.
+    reported_transitions: set[str] = set()
+    reported_reasons: set[str] = set()
     for values in samples:
         state = _SampledState(values, unsampled)
         enabled: list[str] = []
@@ -1258,12 +1261,12 @@ def _check_c3_for_phase(
                     enabled.append(transition.name)
             except Exception as exc:
                 unevaluable = True
-                if transition.name not in reported:
-                    reported.add(transition.name)
-                    result.add_not_verified(
-                        f"{phase.name}.{transition.name}",
-                        _unevaluable_guard_message(exc, unsampled),
-                    )
+                reason = _unevaluable_guard_message(exc, unsampled)
+                if transition.name in reported_transitions or reason in reported_reasons:
+                    continue
+                reported_transitions.add(transition.name)
+                reported_reasons.add(reason)
+                result.add_not_verified(f"{phase.name}.{transition.name}", reason)
         if unevaluable:
             continue
         if len(enabled) != 1:
