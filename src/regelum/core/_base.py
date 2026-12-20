@@ -1018,6 +1018,7 @@ class EffectiveTransition:
     target: PhaseRef = None
     name: str = "transition"
     callable_name: str | None = None
+    kind: TransitionKind = "if"
 
 
 class TerminateTarget:

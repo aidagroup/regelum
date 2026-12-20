@@ -363,6 +363,7 @@ def _effective_transition_list(
                     predicate=ConstExpr(True),
                     target=transition.target,
                     name=transition.name,
+                    kind=transition.kind,
                 ),
             )
 
@@ -377,6 +378,7 @@ def _effective_transition_list(
                     predicate=ConstExpr(True),
                     target=transition.target,
                     name=transition.name,
+                    kind=transition.kind,
                 ),
             )
         if transition.kind == "if":
@@ -403,6 +405,7 @@ def _effective_transition_list(
                 target=transition.target,
                 name=transition.name,
                 callable_name=_callable_guard_name(transition.predicate),
+                kind=transition.kind,
             )
         )
     return tuple(effective)
@@ -1298,8 +1301,11 @@ def _check_c3_for_phase(
         return result
 
     unsampled = frozenset((*unsampled_paths, *SYSTEM_OUTPUTS))
-    has_symbolic = any(isinstance(t.predicate, Expr) for t in effective_transitions)
-    has_callable = any(not isinstance(t.predicate, Expr) for t in effective_transitions)
+    has_symbolic = any(
+        transition.callable_name is None and transition.kind in ("if", "elseif")
+        for transition in effective_transitions
+    )
+    has_callable = any(transition.callable_name is not None for transition in effective_transitions)
     mixed_chain = has_symbolic and has_callable
     # One entry per transition; an Else/ElseIf guard that fails only because it
     # negates an earlier guard repeats that guard's reason and is not listed again.
@@ -1308,7 +1314,10 @@ def _check_c3_for_phase(
     for values in samples:
         enabled: list[str] = []
         unevaluable = False
+        chain_failed = False
         for transition in effective_transitions:
+            if transition.kind == "if":
+                chain_failed = False
             context = _guard_context(transition, mixed_chain)
             state = _SampledState(values, unsampled)
             reason: str | None = None
@@ -1323,8 +1332,14 @@ def _check_c3_for_phase(
                 elif enabled_flag:
                     enabled.append(transition.name)
             if reason is None:
+                if transition.kind in ("if", "elseif"):
+                    chain_failed = False
                 continue
             unevaluable = True
+            if transition.kind == "else" and chain_failed:
+                continue
+            if transition.kind in ("if", "elseif"):
+                chain_failed = True
             if transition.name in reported_transitions or reason in reported_reasons:
                 continue
             reported_transitions.add(transition.name)
@@ -1703,10 +1718,14 @@ def _guard_context(
     transition: EffectiveTransition,
     mixed_chain: bool,
 ) -> dict[str, Any]:
+    if transition.callable_name is not None:
+        if not mixed_chain:
+            return {}
+        return {"guard_kind": "callable", "guard_name": transition.callable_name}
+    if transition.kind == "else":
+        return {"guard_kind": "symbolic"}
     if not mixed_chain:
         return {}
-    if transition.callable_name is not None:
-        return {"guard_kind": "callable", "guard_name": transition.callable_name}
     return {"guard_kind": "symbolic"}
 
 

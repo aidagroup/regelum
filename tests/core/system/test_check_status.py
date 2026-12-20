@@ -347,6 +347,51 @@ def test_c3_mixed_symbolic_if_and_callable_elseif_names_callable_guard() -> None
     assert all("use a symbolic rg.V(...) guard" not in message for message in messages)
 
 
+def test_c3_mixed_callable_if_and_symbolic_elseif_does_not_advise_symbolic_guard() -> None:
+    def callable_ready(state: Any) -> bool:
+        return state["Flag.flag"]
+
+    report = _inspect(
+        Flag(),
+        FloatState(),
+        transitions=(
+            rg.If(callable_ready, rg.terminate, name="ready"),
+            rg.ElseIf(
+                rg.V(FloatState.State.value) > 0.0,
+                rg.terminate,
+                name="symbolic",
+            ),
+        ),
+    )
+
+    assert report.checks["C3:select"] == "not_verified"
+    assert _messages(report) == [
+        "select.symbolic: C3 not verified: guard reads 'FloatState.value', which has no "
+        "finite domain; declare a finite domain for it"
+    ]
+
+
+def test_c3_mixed_chain_else_does_not_add_a_duplicate_reason() -> None:
+    report = _inspect(
+        Flag(),
+        FloatState(),
+        transitions=(
+            rg.If(
+                lambda state: state["FloatState.value"] > 0.0,
+                rg.terminate,
+                name="callable",
+            ),
+            rg.ElseIf(rg.V(Flag.State.flag), rg.terminate, name="symbolic"),
+            rg.Else(rg.terminate, name="otherwise"),
+        ),
+    )
+
+    assert report.checks["C3:select"] == "not_verified"
+    messages = _messages(report)
+    assert all(not message.startswith("select.otherwise:") for message in messages)
+    assert all("use a symbolic rg.V(...) guard" not in message for message in messages)
+
+
 def test_c3_mixed_symbolic_and_callable_chain_over_finite_state_is_verified() -> None:
     report = _inspect(
         Flag(),
