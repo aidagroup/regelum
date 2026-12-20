@@ -988,6 +988,8 @@ class CompileReport:
     phase_dependency_edges: dict[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
     state_vars_without_initial: tuple[str, ...] = ()
     required_initial_state_vars: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    not_verified: tuple[CompileIssue, ...] = ()
+    checks: dict[str, str] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -1018,6 +1020,8 @@ class CompileReport:
             f"ok = {self.ok}",
             f"issues = {_format_issue_list(self.issues)}",
             f"warnings = {_format_issue_list(self.warnings)}",
+            f"not_verified = {_format_issue_list(self.not_verified)}",
+            f"checks = {self.checks}",
             f"minimal_initial_state_vars = {self.minimal_initial_state_vars}",
             f"state_vars_without_initial = {self.state_vars_without_initial}",
             f"required_initial_state_vars = {self.required_initial_state_vars}",
@@ -1034,7 +1038,11 @@ def _format_issue_list(issues: tuple[CompileIssue, ...]) -> tuple[str, ...]:
 class CompileError(Exception):
     def __init__(self, report: CompileReport) -> None:
         self.report = report
-        messages = "; ".join(f"{issue.location}: {issue.message}" for issue in report.issues)
+        issue_messages = [f"{issue.location}: {issue.message}" for issue in report.issues]
+        issue_messages.extend(
+            f"{issue.location}: {issue.message}" for issue in report.not_verified
+        )
+        messages = "; ".join(issue_messages)
         super().__init__(f"PRS compile failed: {messages}")
 
 
