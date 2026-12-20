@@ -44,6 +44,9 @@ theme:
     - search.suggest
     - content.code.copy
 
+exclude_docs: |
+  assets/examples/rl/results.md
+
 plugins:
   - search
   - mike:
@@ -67,14 +70,35 @@ nav:
       - Tick Termination — C2*: concepts/termination.md
       - Compile-Time Guarantees: concepts/guarantees.md
   - Examples:
-      - Free Pendulum: examples/free_pendulum.md
-      - Controlled Pendulum: examples/controlled_pendulum.md
-      - Two Inverter Static Droop Control: examples/two_inverter_static_droop.md
+      - Gallery: examples/index.md
+      - First Steps:
+          - Free Pendulum: examples/free_pendulum.md
+          - Controlled Pendulum: examples/controlled_pendulum.md
+      - Control and Robotics:
+          - Three-Wheeled Robot Parking: examples/three_wheeled_robot.md
+          - Omnibot Waypoint Mission: examples/omnibot.md
+          - Multi-Robot Position Swap: examples/multi_robot.md
+          - Two Inverter Static Droop Control: examples/two_inverter_static_droop.md
+      - Reinforcement Learning:
+          - Overview: examples/rl.md
+          - TD3: examples/rl_td3.md
+          - SAC: examples/rl_sac.md
+          - PPO: examples/rl_ppo.md
+          - Benchmarks: examples/rl_benchmarks.md
+      - Networks and Clusters:
+          - DDoS Detection and Mitigation: examples/ddos_detection.md
+          - Cluster Autoscaling: examples/cluster_autoscaling.md
+          - Adaptive-Bitrate Video Player: examples/video_player.md
+      - Language and Compile Checks:
+          - Instance Connections: examples/instance_connect.md
+          - Xcos Algebraic-Loop Resolution: examples/xcos_loop_resolving.md
+          - Compile Checks: examples/compile_checks.md
   - Authors: authors.md
 
 markdown_extensions:
   - admonition
   - attr_list
+  - md_in_html
   - pymdownx.details
   - pymdownx.highlight:
       anchor_linenums: true

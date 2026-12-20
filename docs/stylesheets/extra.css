@@ -184,3 +184,30 @@
   background: var(--regelum-phase-observe-bg);
   border-color: var(--regelum-phase-observe-border);
 }
+
+/* Example gallery: every card shows the figure of the example in a frame of
+   one shape, so a row of cards reads as one strip. */
+.md-typeset .grid.cards > ul > li > p:first-child {
+  margin: 0 0 0.6rem;
+}
+
+.md-typeset .grid.cards > ul > li > p:first-child img {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: contain;
+  border-radius: 0.2rem;
+}
+
+/* Figures of the example pages span the text column. */
+.md-typeset img[src*="assets/examples/"][src$=".svg"],
+.md-typeset img[src*="assets/examples/"][src*=".svg#"] {
+  width: 100%;
+  height: auto;
+}
+
+/* Names in the first column of a table stay on one line. */
+.md-typeset table:not([class]) th:first-child code,
+.md-typeset table:not([class]) td:first-child code {
+  white-space: nowrap;
+  word-break: normal;
+}

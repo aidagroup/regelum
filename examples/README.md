@@ -20,10 +20,20 @@ and [compile report](../docs/concepts/compilation.md).
 
 | Example | What it shows |
 | --- | --- |
-| [`free_pendulum`](free_pendulum/) | A torque-free continuous pendulum, observer, logger, and response printout. |
+| [`free_pendulum`](free_pendulum/) | A torque-free continuous pendulum, observer, logger, and response plot. |
 | [`controlled_pendulum`](controlled_pendulum/) | Closed-loop pendulum stabilization with sampled controller torque and a response plot. |
+| [`robots`](robots/) | Parking of a three-wheeled robot with four guarded controller modes, an omnibot waypoint mission with a drift observer, and a fleet of robots that swap places under a safety monitor. |
 | [`two_inverter_static_droop`](two_inverter_static_droop/) | A larger three-phase microgrid simulation with static droop control and SVG output. |
+| [`rl`](rl/) | TD3, SAC, and PPO as phased reactive systems on seven control benchmarks; PyTorch and JAX are optional dependency groups. |
+| [`ddos_detection`](ddos_detection/) | A DDoS detection and mitigation pipeline on synthetic flow statistics: MLP detectors per access point, an LSTM correlator, and a mitigation phase behind an alarm guard. |
+| [`cluster_autoscaling`](cluster_autoscaling/) | A cluster under load: load balancer, workers with bounded queues, an autoscaler, and an overload controller with scale-out and shed-load phases. |
 | [`video_player`](video_player/) | A discrete adaptive-bitrate feedback loop with conditional phase branching. |
 | [`instance_connect`](instance_connect/) | Post-instantiation port connections for multiple instances of the same node class. |
 | [`xcos_loop_resolving`](xcos_loop_resolving/) | Algebraic-loop rejection and phase-based resolution of a Scilab/Xcos-style diagram. |
 | [`compile_checks`](compile_checks/) | Minimal positive and negative examples for C1, C3, and C2* compile checks. |
+
+Every example draws its figure with the shared style module
+[`figstyle.py`](figstyle.py): the phase graph in a figure is rendered from the
+compiled system, and each figure is saved in a light and a dark variant.
+Each example has a page in the documentation under
+[`docs/examples/`](../docs/examples/index.md).

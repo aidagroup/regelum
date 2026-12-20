@@ -4,6 +4,19 @@
 
 ### Added
 
+- Examples with documentation pages under `docs/examples/` and a gallery page:
+  - `examples/robots`: parking of a three-wheeled robot with four guarded
+    controller modes, an omnibot waypoint mission with a drift observer, and a
+    fleet of robots that swap places under a safety monitor;
+  - `examples/rl`: TD3 (PyTorch and JAX), SAC, and PPO as phased reactive
+    systems on seven control benchmarks, after CleanRL and Stable-Baselines3;
+  - `examples/ddos_detection`: a DDoS detection and mitigation pipeline on
+    synthetic flow statistics;
+  - `examples/cluster_autoscaling`: a cluster under load with an autoscaler and
+    an overload controller.
+- `examples/figstyle.py`: shared figure style of the examples, with the phase
+  graph rendered from the compiled system and light and dark variants of every
+  figure.
 - Support for Python 3.10 through 3.15. Annotation handling is PEP 649/749
   aware, so node classes and methods resolve annotations on Python 3.14 and
   3.15 without eager evaluation.
