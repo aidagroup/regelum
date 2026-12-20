@@ -948,6 +948,7 @@ class EffectiveTransition:
     predicate: Guard
     target: PhaseRef = None
     name: str = "transition"
+    callable_name: str | None = None
 
 
 class TerminateTarget:

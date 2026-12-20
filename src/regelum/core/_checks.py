@@ -400,9 +400,16 @@ def _effective_transition_list(
                 predicate=predicate,
                 target=transition.target,
                 name=transition.name,
+                callable_name=_callable_guard_name(transition.predicate),
             )
         )
     return tuple(effective)
+
+
+def _callable_guard_name(predicate: Guard) -> str | None:
+    if isinstance(predicate, Expr):
+        return None
+    return getattr(predicate, "__name__", type(predicate).__name__)
 
 
 def _guard_after_previous_failed(predicate: Guard, previous: tuple[Guard, ...]) -> Guard:
@@ -1250,6 +1257,9 @@ def _check_c3_for_phase(
         return result
 
     unsampled = frozenset((*unsampled_paths, *SYSTEM_OUTPUTS))
+    has_symbolic = any(isinstance(t.predicate, Expr) for t in effective_transitions)
+    has_callable = any(not isinstance(t.predicate, Expr) for t in effective_transitions)
+    mixed_chain = has_symbolic and has_callable
     # One entry per transition; an Else/ElseIf guard that fails only because it
     # negates an earlier guard repeats that guard's reason and is not listed again.
     reported_transitions: set[str] = set()
@@ -1258,16 +1268,17 @@ def _check_c3_for_phase(
         enabled: list[str] = []
         unevaluable = False
         for transition in effective_transitions:
+            context = _guard_context(transition, mixed_chain)
             state = _SampledState(values, unsampled)
             reason: str | None = None
             try:
                 enabled_flag = _evaluate_guard(transition.predicate, state)
             except Exception as exc:
-                reason = _unevaluable_guard_message(exc, unsampled)
+                reason = _unevaluable_guard_message(exc, unsampled, **context)
             else:
                 unsafe_read = state.first_unsafe_read()
                 if unsafe_read is not None:
-                    reason = _guard_read_message(unsafe_read, unsampled)
+                    reason = _guard_read_message(unsafe_read, unsampled, **context)
                 elif enabled_flag:
                     enabled.append(transition.name)
             if reason is None:
@@ -1651,24 +1662,64 @@ class _SampledState(Mapping[str, Any]):
         return None
 
 
-def _guard_read_message(key: Any, unsampled: frozenset[str]) -> str:
+def _guard_context(
+    transition: EffectiveTransition,
+    mixed_chain: bool,
+) -> dict[str, Any]:
+    if not mixed_chain:
+        return {}
+    if transition.callable_name is not None:
+        return {"guard_kind": "callable", "guard_name": transition.callable_name}
+    return {"guard_kind": "symbolic"}
+
+
+def _guard_subject(guard_kind: str | None, guard_name: str | None) -> str:
+    if guard_kind == "callable":
+        if guard_name is not None:
+            return f"callable guard {guard_name!r} "
+        return "callable guard "
+    return "guard "
+
+
+def _guard_read_message(
+    key: Any,
+    unsampled: frozenset[str],
+    *,
+    guard_kind: str | None = None,
+    guard_name: str | None = None,
+) -> str:
+    subject = _guard_subject(guard_kind, guard_name)
     if key in SYSTEM_OUTPUTS:
         return (
-            f"C3 not verified: guard reads {key!r}, which changes from tick to tick "
+            f"C3 not verified: {subject}reads {key!r}, which changes from tick to tick "
             "and is not part of the finite state sample"
         )
     if key in unsampled:
-        return (
-            f"C3 not verified: guard reads {key!r}, which has no finite domain; "
-            "declare a finite domain for it or use a symbolic rg.V(...) guard"
+        advice = (
+            "; declare a finite domain for it"
+            if guard_kind is not None
+            else "; declare a finite domain for it or use a symbolic rg.V(...) guard"
         )
-    return f"C3 not verified: guard reads unknown state variable {key!r}"
+        return f"C3 not verified: {subject}reads {key!r}, which has no finite domain{advice}"
+    return f"C3 not verified: {subject}reads unknown state variable {key!r}"
 
 
-def _unevaluable_guard_message(exc: Exception, unsampled: frozenset[str]) -> str:
+def _unevaluable_guard_message(
+    exc: Exception,
+    unsampled: frozenset[str],
+    *,
+    guard_kind: str | None = None,
+    guard_name: str | None = None,
+) -> str:
     if isinstance(exc, KeyError) and exc.args:
-        return _guard_read_message(exc.args[0], unsampled)
-    return f"C3 not verified: guard raised {type(exc).__name__}: {exc}"
+        return _guard_read_message(
+            exc.args[0],
+            unsampled,
+            guard_kind=guard_kind,
+            guard_name=guard_name,
+        )
+    subject = _guard_subject(guard_kind, guard_name)
+    return f"C3 not verified: {subject}raised {type(exc).__name__}: {exc}"
 
 
 def _state_samples(

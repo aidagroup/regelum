@@ -322,6 +322,48 @@ def test_check_result_status_precedence() -> None:
     assert result.status == "failed"
 
 
+def test_c3_mixed_symbolic_if_and_callable_elseif_names_callable_guard() -> None:
+    def callable_decode(state: Any) -> bool:
+        return state["FloatState.value"] > 0.0
+
+    report = _inspect(
+        FloatState(),
+        transitions=(
+            rg.If(
+                rg.V(FloatState.State.value) > 0.0,
+                rg.terminate,
+                name="symbolic",
+            ),
+            rg.ElseIf(callable_decode, rg.terminate, name="fallback"),
+        ),
+    )
+
+    assert report.checks["C3:select"] == "not_verified"
+    messages = _messages(report)
+    assert any(
+        message.startswith("select.fallback: C3 not verified: callable guard 'callable_decode' ")
+        for message in messages
+    )
+    assert all("use a symbolic rg.V(...) guard" not in message for message in messages)
+
+
+def test_c3_mixed_symbolic_and_callable_chain_over_finite_state_is_verified() -> None:
+    report = _inspect(
+        Flag(),
+        transitions=(
+            rg.If(rg.V(Flag.State.flag), rg.terminate, name="on"),
+            rg.ElseIf(
+                lambda state: not state["Flag.flag"],
+                rg.terminate,
+                name="off",
+            ),
+        ),
+    )
+
+    assert report.verified
+    assert report.checks["C3:select"] == "verified"
+
+
 def test_c3_else_branch_does_not_repeat_the_reason_of_the_guard_it_negates() -> None:
     report = _inspect(
         FloatState(),
