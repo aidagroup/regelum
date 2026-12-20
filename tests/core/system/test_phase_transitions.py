@@ -165,11 +165,22 @@ def test_phase_predicate_routing() -> None:
             ),
             rg.Phase("sink", nodes=(sink,), transitions=(rg.Goto(rg.terminate),)),
         ],
+        require_verified=False,
     )
 
     system.step()
 
     assert system.snapshot()["Sink.seen"] == 2.0
+    assert system.compile_report.checks["C3:source"] == "not_verified"
+    assert system.compile_report.not_verified == (
+        rg.CompileIssue(
+            location="source.value-ready",
+            message=(
+                "C3 not verified: guard reads 'Source.value', which has no finite domain; "
+                "declare a finite domain for it or use a symbolic rg.V(...) guard"
+            ),
+        ),
+    )
 
 
 def test_compile_rejects_c3_ambiguous_predicates() -> None:

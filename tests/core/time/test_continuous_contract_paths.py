@@ -259,20 +259,18 @@ def test_continuous_contract_reports_not_verified_for_non_symbolic_guard() -> No
         ),
         rg.Phase("plant", nodes=(ode,), transitions=(rg.Goto(rg.terminate),)),
     ]
-    system = rg.PhasedReactiveSystem(phases=phases)
+    system = rg.PhasedReactiveSystem(phases=phases, require_verified=False)
 
     assert system.compile_report.ok
     assert system.compile_report.checks["continuous-phase-contract"] == "not_verified"
     assert any(
-        issue.location == "route.python-guard"
-        and "non-symbolic transition guards" in issue.message
+        issue.location == "route.python-guard" and "non-symbolic transition guards" in issue.message
         for issue in system.compile_report.not_verified
     )
     with pytest.raises(rg.CompileError) as exc_info:
-        rg.PhasedReactiveSystem(phases=phases, require_verified=True)
+        rg.PhasedReactiveSystem(phases=phases)
     assert any(
-        issue.location == "route.python-guard"
-        for issue in exc_info.value.report.not_verified
+        issue.location == "route.python-guard" for issue in exc_info.value.report.not_verified
     )
 
 

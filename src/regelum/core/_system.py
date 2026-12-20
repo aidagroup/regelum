@@ -73,9 +73,17 @@ class PhasedReactiveSystem:
     (default 64). Both count transitions, not complete cycle traversals.
     Only an UNSAT result certifies a cyclic component. Uncertified components
     are reported as ``not_verified`` (or as an issue when SAT reaches the
-    finite stopping bound); ``strict=True`` raises on issues, and
-    ``require_verified=True`` additionally raises on ``not_verified`` checks.
-    ``max_phase_steps`` is a separate runtime limit, not a solver budget.
+    finite stopping bound). ``max_phase_steps`` is a separate runtime limit,
+    not a solver budget.
+
+    Every check instance ends as ``verified``, ``not_verified``, or ``failed``
+    (see ``CompileReport.checks``). ``strict=True`` (the default) raises
+    ``CompileError`` when the report has issues (failed checks) or
+    ``not_verified`` entries, so a strict system runs only when every check is
+    verified. ``require_verified`` defaults to ``strict``; pass
+    ``require_verified=False`` to accept ``not_verified`` checks while still
+    rejecting issues. ``strict=False`` builds the system for inspection and
+    never raises; ``step()`` then refuses to run while the report has issues.
     """
 
     def __init__(
@@ -91,7 +99,7 @@ class PhasedReactiveSystem:
         c2star_depth: int | None = None,
         c2star_max_depth: int = 64,
         strict: bool = True,
-        require_verified: bool = False,
+        require_verified: bool | None = None,
     ) -> None:
         self.phases = tuple(phases)
         self.nodes = _nodes_from_phases(self.phases)
@@ -103,7 +111,7 @@ class PhasedReactiveSystem:
         self.c2star_depth = c2star_depth
         self.c2star_max_depth = c2star_max_depth
         self.strict = strict
-        self.require_verified = require_verified
+        self.require_verified = strict if require_verified is None else require_verified
         self._requested_base_dt = base_dt
         self._continuous_phase_names = tuple(
             phase.name for phase in self.phases if _is_continuous_phase(phase)
@@ -120,8 +128,14 @@ class PhasedReactiveSystem:
         self.compile_report = self._compile()
         if strict and not self.compile_report.ok:
             raise CompileError(self.compile_report)
-        if require_verified and self.compile_report.not_verified:
-            raise CompileError(self.compile_report)
+        if self.require_verified and self.compile_report.not_verified:
+            raise CompileError(
+                self.compile_report,
+                hint=(
+                    "pass require_verified=False to accept checks that are not verified, "
+                    "or strict=False to inspect the report"
+                ),
+            )
         self._phases_by_name = {phase.name: phase for phase in self.phases}
         self._phase_schedules = dict(self.compile_report.phase_schedules)
         self._state: dict[str, Any] = {}
@@ -170,7 +184,8 @@ class PhasedReactiveSystem:
                         location=node.node_id,
                         message=(
                             f"C-time: node dt={effective_dt} is not an integer multiple "
-                            f"of base_dt={self._base_dt}"
+                            f'of base_dt={self._base_dt}; base_dt="auto" resolves to '
+                            f"{_gcd_fraction(self._explicit_schedule_dts())}"
                         ),
                     )
                 )
@@ -356,21 +371,23 @@ class PhasedReactiveSystem:
         warnings = list(report.warnings)
         not_verified: list[CompileIssue] = []
         checks: dict[str, str] = {}
+        # Issues raised by a named check; every other issue belongs to "consistency".
+        check_issues: list[CompileIssue] = list(self._time_base_issues)
         issues.extend(self._time_base_issues)
         checks["C-time"] = "failed" if self._time_base_issues else "verified"
         issues.extend(_check_clock_name_is_reserved(self.nodes))
         phase_kind_issues = _check_phase_kinds(self.phases)
         issues.extend(phase_kind_issues)
         if len(self._continuous_phase_names) > 1:
-            issues.append(
-                CompileIssue(
-                    location="phases",
-                    message=(
-                        "PhasedReactiveSystem supports at most one phase containing ODESystem "
-                        "nodes for now"
-                    ),
-                )
+            multiple_continuous = CompileIssue(
+                location="phases",
+                message=(
+                    "PhasedReactiveSystem supports at most one phase containing ODESystem "
+                    "nodes for now"
+                ),
             )
+            issues.append(multiple_continuous)
+            check_issues.append(multiple_continuous)
             checks["continuous-phase-contract"] = "failed"
         elif self._continuous_phase_names:
             continuous_result = _check_continuous_phase_contract(
@@ -380,6 +397,7 @@ class PhasedReactiveSystem:
                 max_phase_steps=self.max_phase_steps,
             )
             issues.extend(continuous_result.issues)
+            check_issues.extend(continuous_result.issues)
             not_verified.extend(continuous_result.not_verified)
             checks["continuous-phase-contract"] = continuous_result.status
         issues.extend(_check_cross_ode_system_coupling(self.phases, report.inputs))
@@ -456,17 +474,18 @@ class PhasedReactiveSystem:
             max_depth=self.c2star_max_depth,
         ):
             issues.extend(c2_result.issues)
+            check_issues.extend(c2_result.issues)
             not_verified.extend(c2_result.not_verified)
             checks[check_name] = c2_result.status
         for phase in self.phases:
             phase_node_ids = self._phase_node_ids(phase)
             if not phase.transitions:
-                issues.append(
-                    CompileIssue(
-                        location=phase.name,
-                        message="phase has no transitions",
-                    )
+                no_transitions = CompileIssue(
+                    location=phase.name,
+                    message="phase has no transitions",
                 )
+                issues.append(no_transitions)
+                check_issues.append(no_transitions)
                 checks[f"C3:{phase.name}"] = "failed"
             for transition in phase.transitions:
                 target = _phase_ref_name(transition.target)
@@ -507,6 +526,7 @@ class PhasedReactiveSystem:
             elif phase.transitions:
                 c3_result = _check_c3_for_phase(phase, self.nodes)
                 issues.extend(c3_result.issues)
+                check_issues.extend(c3_result.issues)
                 not_verified.extend(c3_result.not_verified)
                 checks[f"C3:{phase.name}"] = c3_result.status
             dependency_edges = _phase_dependency_edges(phase_node_ids, report.inputs)
@@ -514,12 +534,12 @@ class PhasedReactiveSystem:
             schedule = _topological_order(phase_node_ids, dependency_edges)
             if schedule is None:
                 edge_text = ", ".join(f"{source}->{target}" for source, target in dependency_edges)
-                issues.append(
-                    CompileIssue(
-                        location=phase.name,
-                        message=(f"C1 violation: phase dependency graph is cyclic ({edge_text})"),
-                    )
+                c1_issue = CompileIssue(
+                    location=phase.name,
+                    message=(f"C1 violation: phase dependency graph is cyclic ({edge_text})"),
                 )
+                issues.append(c1_issue)
+                check_issues.append(c1_issue)
                 phase_schedules[phase.name] = phase_node_ids
                 checks[f"C1:{phase.name}"] = "failed"
             else:
@@ -540,6 +560,13 @@ class PhasedReactiveSystem:
                 }
             )
         )
+        named_check_issue_ids = {id(issue) for issue in check_issues}
+        consistency = (
+            "failed"
+            if any(id(issue) not in named_check_issue_ids for issue in issues)
+            else "verified"
+        )
+        checks = {"consistency": consistency, **checks}
         return CompileReport(
             nodes=report.nodes,
             inputs=report.inputs,

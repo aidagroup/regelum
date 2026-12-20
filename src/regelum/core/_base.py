@@ -977,8 +977,22 @@ class CompileIssue:
     message: str
 
 
+CHECK_STATUSES = ("verified", "not_verified", "failed")
+
+
 @dataclass(frozen=True)
 class CompileReport:
+    """Result of compiling a phased reactive system.
+
+    ``issues`` are detected violations (failed checks), ``warnings`` are
+    advisory, and ``not_verified`` lists checks that could not be completed,
+    with the reason. ``checks`` maps every check instance (``consistency``,
+    ``C-time``, ``continuous-phase-contract``, ``C2*:{...}``, ``C3:<phase>``,
+    ``C1:<phase>``) to ``"verified"``, ``"not_verified"``, or ``"failed"``.
+    ``ok`` only means that there are no issues; ``verified`` means that there
+    are no issues and no ``not_verified`` entries.
+    """
+
     nodes: tuple[str, ...]
     inputs: dict[str, str]
     state_vars: tuple[str, ...]
@@ -994,6 +1008,17 @@ class CompileReport:
     @property
     def ok(self) -> bool:
         return not self.issues
+
+    @property
+    def verified(self) -> bool:
+        return not self.issues and not self.not_verified
+
+    @property
+    def check_counts(self) -> dict[str, int]:
+        counts = dict.fromkeys(CHECK_STATUSES, 0)
+        for status in self.checks.values():
+            counts[status] = counts.get(status, 0) + 1
+        return counts
 
     @property
     def has_warnings(self) -> bool:
@@ -1022,6 +1047,7 @@ class CompileReport:
             f"warnings = {_format_issue_list(self.warnings)}",
             f"not_verified = {_format_issue_list(self.not_verified)}",
             f"checks = {self.checks}",
+            f"check_counts = {self.check_counts}",
             f"minimal_initial_state_vars = {self.minimal_initial_state_vars}",
             f"state_vars_without_initial = {self.state_vars_without_initial}",
             f"required_initial_state_vars = {self.required_initial_state_vars}",
@@ -1030,20 +1056,46 @@ class CompileReport:
         ]
         return "\n".join(lines)
 
+    def summary(self) -> str:
+        """Return a short human-readable account of the check outcomes."""
+        counts = self.check_counts
+        verdict = "verified" if self.verified else "ok" if self.ok else "failed"
+        lines = [
+            f"compile report: {verdict}; checks: {counts['verified']} verified, "
+            f"{counts['not_verified']} not verified, {counts['failed']} failed"
+        ]
+        width = max((len(name) for name in self.checks), default=0)
+        for name, status in self.checks.items():
+            lines.append(f"  {name.ljust(width)}  {status.replace('_', ' ')}")
+        for title, entries in (
+            ("issues", self.issues),
+            ("not verified", self.not_verified),
+            ("warnings", self.warnings),
+        ):
+            if entries:
+                lines.append(f"{title}:")
+                lines.extend(f"  {issue.location}: {issue.message}" for issue in entries)
+        return "\n".join(lines)
+
 
 def _format_issue_list(issues: tuple[CompileIssue, ...]) -> tuple[str, ...]:
     return tuple(f"{issue.location}: {issue.message}" for issue in issues)
 
 
 class CompileError(Exception):
-    def __init__(self, report: CompileReport) -> None:
+    """Raised when a strict ``PhasedReactiveSystem`` has issues or unverified checks.
+
+    The message lists the issues first and then the ``not_verified`` entries,
+    each as ``location: message``; ``report`` holds the full compile report.
+    """
+
+    def __init__(self, report: CompileReport, *, hint: str = "") -> None:
         self.report = report
         issue_messages = [f"{issue.location}: {issue.message}" for issue in report.issues]
-        issue_messages.extend(
-            f"{issue.location}: {issue.message}" for issue in report.not_verified
-        )
+        issue_messages.extend(f"{issue.location}: {issue.message}" for issue in report.not_verified)
         messages = "; ".join(issue_messages)
-        super().__init__(f"PRS compile failed: {messages}")
+        suffix = f" ({hint})" if hint else ""
+        super().__init__(f"PRS compile failed: {messages}{suffix}")
 
 
 def _class_output_paths(nodes: tuple[Node, ...]) -> dict[str, tuple[str, ...]]:

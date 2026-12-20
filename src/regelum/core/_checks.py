@@ -890,21 +890,16 @@ def _schedule_warnings(
 ) -> list[CompileIssue]:
     if continuous or not explicit_dts:
         return []
+    # base_dt="auto" resolves to the GCD of the explicit node dt values, so only
+    # an explicit base_dt can be finer than that GCD and create idle ticks.
     common = _gcd_fraction(explicit_dts)
-    if common <= base_dt:
+    if requested_base_dt == "auto" or common <= base_dt:
         return []
-    if requested_base_dt == "auto":
-        message = (
-            f'discrete-only system uses base_dt={base_dt} for base_dt="auto", but all explicit '
-            f"node dt values are multiples of {common}; this creates idle ticks. "
-            f"Set base_dt={common!s} to compress the schedule."
-        )
-    else:
-        message = (
-            f"explicit base_dt={base_dt} creates idle ticks because all explicit node dt "
-            f"values are multiples of {common}. Set base_dt={common!s} if this is not "
-            "intentional."
-        )
+    message = (
+        f"explicit base_dt={base_dt} creates idle ticks because all explicit node dt "
+        f'values are multiples of {common}. Set base_dt={common!s} (or base_dt="auto") '
+        "if this is not intentional."
+    )
     return [CompileIssue(location="base_dt", message=message)]
 
 
@@ -1242,39 +1237,33 @@ def _check_c3_for_phase(
     effective_transitions = _effective_transitions(phase)
     if all(isinstance(transition.predicate, Expr) for transition in effective_transitions):
         return _check_c3_for_phase_with_z3(phase, nodes, effective_transitions)
-    samples, omitted_paths = _state_samples(nodes, max_states=max_states)
+    samples, unsampled_paths = _state_samples(nodes, max_states=max_states)
     if samples is None:
         result.add_not_verified(
             phase.name,
-            f"C3 not verified: finite state sample exceeds {max_states}",
+            f"C3 not verified: callable guards need a finite state sample, but the "
+            f"product of finite state domains exceeds {max_states} states",
         )
         return result
-    if omitted_paths:
-        result.add_not_verified(
-            phase.name,
-            "C3 not verified: finite state sample is incomplete; no finite domain for "
-            + ", ".join(omitted_paths),
-        )
 
-    for state in samples:
+    unsampled = frozenset((*unsampled_paths, *SYSTEM_OUTPUTS))
+    reported: set[str] = set()
+    for values in samples:
+        state = _SampledState(values, unsampled)
         enabled: list[str] = []
         unevaluable = False
         for transition in effective_transitions:
             try:
                 if _evaluate_guard(transition.predicate, state):
                     enabled.append(transition.name)
-            except KeyError as exc:
-                result.add_not_verified(
-                    f"{phase.name}.{transition.name}",
-                    f"C3 not verified: guard could not be evaluated; missing state variable {exc}",
-                )
-                unevaluable = True
             except Exception as exc:
-                result.add_not_verified(
-                    f"{phase.name}.{transition.name}",
-                    f"C3 not verified: guard could not be evaluated: {exc}",
-                )
                 unevaluable = True
+                if transition.name not in reported:
+                    reported.add(transition.name)
+                    result.add_not_verified(
+                        f"{phase.name}.{transition.name}",
+                        _unevaluable_guard_message(exc, unsampled),
+                    )
         if unevaluable:
             continue
         if len(enabled) != 1:
@@ -1283,7 +1272,7 @@ def _check_c3_for_phase(
                     location=phase.name,
                     message=(
                         "C3 violation: expected exactly one enabled transition, "
-                        f"got {enabled or ['none']} at state {state}"
+                        f"got {enabled or ['none']} at state {dict(state)}"
                     ),
                 )
             )
@@ -1436,6 +1425,47 @@ def _base_type(annotation: Any) -> type[Any]:
     if _is_enum_type(annotation):
         return annotation
     return object
+
+
+class _SampledState(dict):
+    """State snapshot used by the sampled C3 check of callable guards.
+
+    Reading a state variable that has no finite domain (or a ``Clock`` output)
+    raises ``KeyError``, also through ``get`` and ``in``, so a guard that depends
+    on such a variable is reported as not verified instead of being evaluated on
+    a default value.
+    """
+
+    def __init__(self, values: dict[str, Any], unsampled: frozenset[str]) -> None:
+        super().__init__(values)
+        self._unsampled = unsampled
+
+    def __contains__(self, key: object) -> bool:
+        if key in self._unsampled:
+            raise KeyError(key)
+        return super().__contains__(key)
+
+    def get(self, key: Any, default: Any = None) -> Any:
+        if key in self._unsampled:
+            raise KeyError(key)
+        return super().get(key, default)
+
+
+def _unevaluable_guard_message(exc: Exception, unsampled: frozenset[str]) -> str:
+    if isinstance(exc, KeyError) and exc.args:
+        key = exc.args[0]
+        if key in SYSTEM_OUTPUTS:
+            return (
+                f"C3 not verified: guard reads {key!r}, which changes from tick to tick "
+                "and is not part of the finite state sample"
+            )
+        if key in unsampled:
+            return (
+                f"C3 not verified: guard reads {key!r}, which has no finite domain; "
+                "declare a finite domain for it or use a symbolic rg.V(...) guard"
+            )
+        return f"C3 not verified: guard reads unknown state variable {key!r}"
+    return f"C3 not verified: guard raised {type(exc).__name__}: {exc}"
 
 
 def _state_samples(
