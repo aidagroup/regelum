@@ -244,7 +244,8 @@ written by that phase is modeled as a fresh symbolic value. A feasible route
 that can terminate without the continuous phase, or can reach it twice, is
 reported as a compile issue. If the check cannot be completed (for example,
 non-symbolic transition guards, solver UNKNOWN, or an exhausted exploration
-budget), it is reported as `not_verified`, never as passed. Only one phase may
+budget), it is reported as `not_verified`, never as passed, and strict mode
+rejects it. Only one phase may
 contain `ODESystem` nodes. Integrate continuous dynamics every base tick; use
 ordinary `Node.dt` for slower discrete controllers whose state is sampled and
 held by the plant. ODE tolerances such as `rtol`/`atol` (SciPy) or

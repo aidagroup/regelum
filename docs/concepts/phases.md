@@ -320,12 +320,19 @@ Python callables, including lambdas, can also be used as predicates when the
 guard cannot be expressed symbolically:
 
 ```python
-rg.If(lambda state: state.buffer_seconds < 2.0, "buffer_warning")
+rg.If(lambda state: state["MediaSession.buffer_seconds"] < 2.0, "buffer_warning")
 ```
 
+A callable predicate receives the state snapshot as a mapping from state paths
+to values.
 Callable predicates are an escape hatch.
+The compiler checks them (C3) by evaluating them on every combination of the
+finite state domains; a callable that reads a variable without a finite domain,
+such as the `float` above, leaves C3 `not_verified`, and strict mode rejects
+the system unless `require_verified=False` is passed.
 Prefer symbolic `V(...)` predicates when possible, because they keep guard
-dependencies visible to the compiler and produce clearer diagnostics.
+dependencies visible to the compiler, are checked exactly with Z3, and produce
+clearer diagnostics.
 
 A larger system might extend the chain with `Elif`:
 

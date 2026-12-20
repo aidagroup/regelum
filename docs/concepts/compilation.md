@@ -135,10 +135,9 @@ necessarily a reachable infinite tick, and is reported as a failed check issue.
 SAT below the bound, solver UNKNOWN, unsupported internal guards, and exhausted
 budgets leave termination unproved; they are reported in
 `compile_report.not_verified` with status `not_verified` in
-`compile_report.checks` and never count as passed. They do not block
-`strict=True` by default; pass `require_verified=True` to turn `not_verified`
-entries into `CompileError`. The checker is sufficient, not complete for
-termination from reachable tick entries.
+`compile_report.checks` and never count as passed; in strict mode they raise
+`CompileError` (see [Strictness](#strictness)). The checker is sufficient, not
+complete for termination from reachable tick entries.
 
 See [Compile-time guarantees and their boundaries](guarantees.md) for the
 complete list of outcomes, assumptions, and out-of-scope properties.
@@ -166,9 +165,10 @@ Current Regelum checks these items concretely:
   that their disjunction covers the relevant state space. For callable guards,
   it samples finite state domains when possible. A detected failure reports
   either an overlapping transition pair or a state where no transition is
-  enabled. If the check cannot be completed (missing finite domain, sample
-  limit exceeded, unevaluable guard, solver UNKNOWN, or unsupported encoding),
-  it is marked `not_verified`, never passed.
+  enabled. If the check cannot be completed (a callable guard reads a variable
+  without a finite domain, the sample limit is exceeded, a guard raises, the
+  solver returns UNKNOWN, or the encoding is unsupported), it is marked
+  `not_verified`, never passed.
 - **C2 and C2* tick termination.** An acyclic graph passes immediately.
   Otherwise, iterative SCC traversal finds the cyclic components and Z3 checks
   bounded internal paths as described above. No simple cycles are enumerated.
@@ -265,6 +265,27 @@ system = rg.PhasedReactiveSystem(
 print(system.compile_report.issues)
 ```
 
+### Strictness
+
+Every check ends with one of three outcomes: `verified`, `not_verified` (the
+check could not be completed; the reason is recorded), or `failed` (a violation
+was detected and recorded as an issue).
+
+A strict system runs only when every check is verified: with `strict=True` (the
+default), the constructor raises `CompileError` when `compile_report.issues` or
+`compile_report.not_verified` is non-empty. Pass `require_verified=False` to
+accept `not_verified` checks while still rejecting issues, or `strict=False` to
+build the system for inspection.
+
+| Constructor arguments | Issues | `not_verified` entries |
+| --- | --- | --- |
+| default (`strict=True`) | raise `CompileError` | raise `CompileError` |
+| `strict=True, require_verified=False` | raise `CompileError` | reported only |
+| `strict=False` | reported only | reported only |
+| `strict=False, require_verified=True` | reported only | raise `CompileError` |
+
+A system built with `strict=False` refuses `step()` while its report has issues.
+
 ## What compilation resolves
 
 Compilation resolves:
@@ -312,7 +333,7 @@ True
 ()
 ()
 ()
-{'C-time': 'verified', 'C3:measure': 'verified', 'C1:measure': 'verified', 'C3:decide': 'verified', 'C1:decide': 'verified', 'C3:drop_quality': 'verified', 'C1:drop_quality': 'verified', 'C3:play': 'verified', 'C1:play': 'verified'}
+{'consistency': 'verified', 'C-time': 'verified', 'C3:measure': 'verified', 'C1:measure': 'verified', 'C3:decide': 'verified', 'C1:decide': 'verified', 'C3:drop_quality': 'verified', 'C1:drop_quality': 'verified', 'C3:play': 'verified', 'C1:play': 'verified'}
 {'measure': ('Network',), 'decide': ('QualityPolicy',), 'drop_quality': ('BitrateController',), 'play': ('Decoder', 'MediaSession', 'Logger')}
 ('BitrateController.value', 'Logger.history', 'MediaSession.buffer_seconds')
 {'BitrateController.value': ('BitrateController.current', 'Decoder.bitrate_kbps', 'Logger.bitrate_kbps', 'QualityPolicy.bitrate_kbps'), 'Logger.history': ('Logger.history',), 'MediaSession.buffer_seconds': ('MediaSession.previous', 'QualityPolicy.buffer_seconds')}
@@ -329,7 +350,8 @@ Read this output as follows:
   completed (for example, an unevaluable callable guard, incomplete finite
   domain, sample limit, solver UNKNOWN, or exhausted depth budget) is listed
   here and its `checks` entry is `not_verified`, never `verified`.
-- `checks` maps each check instance to `verified`, `not_verified`, or `failed`.
+- `checks` maps each check instance to `verified`, `not_verified`, or `failed`;
+  `consistency` covers the node and phase consistency checks.
 - `phase_schedules` is the per-phase topological order. The `play` phase runs
   `Decoder` first, then `MediaSession`, then `Logger`, because the session
   reads `Decoder.State.fetched_seconds` and the logger reads the session state.
@@ -339,6 +361,29 @@ Read this output as follows:
   that may read it before it is written in the current tick. The map is not an
   error by itself: in this example all three variables have `rg.var(init=...)`,
   so the constructor can initialize them automatically.
+
+`report.verified` is true when there are no issues and no `not_verified`
+entries. `report.summary()` gives a short human-readable account:
+
+```python
+print(report.summary())
+```
+
+```text
+compile report: verified; checks: 10 verified, 0 not verified, 0 failed
+  consistency      verified
+  C-time           verified
+  C3:measure       verified
+  C1:measure       verified
+  C3:decide        verified
+  C1:decide        verified
+  C3:drop_quality  verified
+  C1:drop_quality  verified
+  C3:play          verified
+  C1:play          verified
+```
+
+Issues, `not_verified` entries, and warnings follow the check list when present.
 
 Use `format()` for the same report plus dependency edges:
 
@@ -351,7 +396,8 @@ ok = True
 issues = ()
 warnings = ()
 not_verified = ()
-checks = {'C-time': 'verified', 'C3:measure': 'verified', 'C1:measure': 'verified', 'C3:decide': 'verified', 'C1:decide': 'verified', 'C3:drop_quality': 'verified', 'C1:drop_quality': 'verified', 'C3:play': 'verified', 'C1:play': 'verified'}
+checks = {'consistency': 'verified', 'C-time': 'verified', 'C3:measure': 'verified', 'C1:measure': 'verified', 'C3:decide': 'verified', 'C1:decide': 'verified', 'C3:drop_quality': 'verified', 'C1:drop_quality': 'verified', 'C3:play': 'verified', 'C1:play': 'verified'}
+check_counts = {'verified': 10, 'not_verified': 0, 'failed': 0}
 minimal_initial_state_vars = ('BitrateController.value', 'Logger.history', 'MediaSession.buffer_seconds')
 state_vars_without_initial = ('Decoder.fetched_seconds',)
 required_initial_state_vars = {'BitrateController.value': ('BitrateController.current', 'Decoder.bitrate_kbps', 'Logger.bitrate_kbps', 'QualityPolicy.bitrate_kbps'), 'Logger.history': ('Logger.history',), 'MediaSession.buffer_seconds': ('MediaSession.previous', 'QualityPolicy.buffer_seconds')}
@@ -437,7 +483,8 @@ ok = True
 issues = ()
 warnings = ()
 not_verified = ()
-checks = {'C-time': 'verified', 'C3:measure': 'verified', 'C1:measure': 'verified', 'C3:decide': 'verified', 'C1:decide': 'verified', 'C3:drop_quality': 'verified', 'C1:drop_quality': 'verified', 'C3:play': 'verified', 'C1:play': 'verified'}
+checks = {'consistency': 'verified', 'C-time': 'verified', 'C3:measure': 'verified', 'C1:measure': 'verified', 'C3:decide': 'verified', 'C1:decide': 'verified', 'C3:drop_quality': 'verified', 'C1:drop_quality': 'verified', 'C3:play': 'verified', 'C1:play': 'verified'}
+check_counts = {'verified': 10, 'not_verified': 0, 'failed': 0}
 minimal_initial_state_vars = ('BitrateController.value', 'Logger.history', 'MediaSession.buffer_seconds')
 state_vars_without_initial = ('Decoder.fetched_seconds',)
 required_initial_state_vars = {'BitrateController.value': ('BitrateController.current', 'Decoder.bitrate_kbps', 'Logger.bitrate_kbps', 'QualityPolicy.bitrate_kbps'), 'Logger.history': ('Logger.history',), 'MediaSession.buffer_seconds': ('MediaSession.previous', 'QualityPolicy.buffer_seconds')}

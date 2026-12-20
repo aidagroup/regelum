@@ -121,10 +121,9 @@ Only SAT at the finite stopping bound (`N_S`) produces a compile issue in
 encoding, callable internal guards, or an exhausted depth budget is recorded
 in `compile_report.not_verified` with status `not_verified` in
 `compile_report.checks`; it is never reported as verified. In default strict
-mode, an issue raises `CompileError`; `not_verified` entries do not raise by
-default, but `PhasedReactiveSystem(..., require_verified=True)` turns them into
-a `CompileError`. To inspect both diagnostics without accepting them as a
-proof:
+mode, both an issue and a `not_verified` entry raise `CompileError`;
+`require_verified=False` accepts `not_verified` entries while still rejecting
+issues. To inspect both diagnostics without accepting them as a proof:
 
 ```python
 system = rg.PhasedReactiveSystem(
@@ -141,8 +140,8 @@ print(system.compile_report.checks)
 
 `strict=False` does not make the system verified, and `compile_report.ok`
 means only that there are no issues. The whole compilation is verified only
-when `system.compile_report.ok` is true and `not_verified` is empty for every
-required check.
+when `system.compile_report.verified` is true, that is, when there are no
+issues and no `not_verified` entries.
 
 ## Example: a cyclic graph that passes
 
