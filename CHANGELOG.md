@@ -1,0 +1,94 @@
+# Changelog
+
+## 0.5.0 (unreleased)
+
+### Added
+
+- Three-valued compile check outcomes: `CompileReport.not_verified` lists
+  checks that could not be completed, and `CompileReport.checks` maps each
+  check instance (`consistency`, `C-time`, `continuous-phase-contract`,
+  `C2*:{...}`, `C3:<phase>`, `C1:<phase>`) to `verified`, `not_verified`, or
+  `failed`. Duplicate phase names get distinct check keys (`name#2`, ...)
+  instead of overwriting earlier entries.
+- `CompileReport.verified` is true only when there are no issues and no
+  `not_verified` entries; `compile_report.ok` still means only "no issues".
+  `CompileReport.check_counts` and `CompileReport.summary()` give a compact
+  per-check account, and `format()` now prints `verified` as well.
+- `PhasedReactiveSystem(require_verified=...)`: `require_verified=False`
+  accepts `not_verified` checks while still rejecting issues.
+  `strict=False` together with `require_verified=True` is rejected with a
+  `ValueError` in the constructor.
+- Compile warnings for scheduling ambiguities:
+  - when `base_dt="auto"` resolves to a value other than 1 while some ordinary
+    nodes have no explicit `dt`, warning that those nodes run every `base_dt`
+    and advising an explicit `dt`;
+  - when `ODESystem.dt` differs from `base_dt`, warning that `ODESystem.dt`
+    only contributes to the time grid while the continuous phase integrates
+    over `base_dt` every tick.
+- Unresolvable type annotations on `State`, `Inputs`, `update` parameters,
+  and `ODENode.dstate` are reported as `consistency` issues naming the field,
+  annotation, and resolution error. Annotations are resolved per field, so
+  resolvable annotation-only ports keep working.
+
+### Changed
+
+- `base_dt="auto"` resolves to the greatest common divisor of explicit node
+  `dt` values (and `ODESystem.dt` values), or 1 when none are explicit.
+  Explicit `base_dt` alignment mismatches are reported as `C-time` issues
+  instead of constructor `ValueError`s.
+- Strict mode (`strict=True`, the default) rejects `not_verified` checks as
+  well as issues by raising `CompileError`.
+- `step()` refuses to run while the compile report has issues; `run()` fails
+  the same way. `strict=False` only defers the error to `step()`/`run()`.
+- Callable C3 guards are evaluated on the finite state sample with a
+  read-only `Mapping` proxy that records key accesses through item access,
+  `get`, membership, `setdefault`, iteration, `keys`/`items`/`values`,
+  `copy()`, and `dict()` conversion, even when the guard catches the
+  `KeyError`. Any read of a variable without a finite domain, a `Clock`
+  output, or an unknown variable makes C3 `not_verified` with the variable
+  name.
+- Symbolic, continuous-contract, and C2* checks report `not_verified` (with a
+  reason) instead of passing when the solver returns `UNKNOWN`, encoding
+  fails, a guard is non-symbolic where required, or a depth/budget is
+  exhausted.
+- C2* `SAT` at the finite stopping bound `N_S` is reported as `not_verified`
+  (`C2*: path of length N_S=... exists in the declared-interface abstraction;
+  termination not certified`) instead of a failed check issue.
+- C3 is marked `not_verified` when the transition structure has warnings or
+  issues (for example a lone `Else`), with the reason recorded.
+- Mixed symbolic/callable transition chains name the callable guard in
+  `not_verified` messages and no longer advise converting a guard that is
+  already symbolic.
+- Examples that printed `compile ok` now also print `verified`; rejected C2*
+  examples print their `not_verified` diagnostics.
+
+### Migration from 0.4.x
+
+- **`base_dt="auto"` is now the GCD** of explicit node `dt`/`ODESystem.dt`
+  values (1 if none). Nodes without an explicit `dt` run every resolved
+  `base_dt`; set `dt` explicitly on those nodes or pass an explicit `base_dt`
+  to keep the previous schedule. Watch for the new warning when `auto`
+  resolves above 1.
+- **Strict mode rejects `not_verified`.** A system with any check that could
+  not be completed now raises `CompileError` by default. Pass
+  `require_verified=False` to accept `not_verified` checks while still
+  rejecting issues. `strict=False, require_verified=True` is no longer
+  allowed and raises `ValueError`.
+- **`step()` refuses when issues exist.** Even with `strict=False`, the
+  system will not run until the reported issues are fixed; `run()` raises
+  the same `RuntimeError`.
+- **`ok` vs `verified`.** `compile_report.ok` means only that
+  `compile_report.issues` is empty. Use `compile_report.verified` (no issues
+  and no `not_verified` entries), `compile_report.checks`, and
+  `compile_report.summary()` to audit check outcomes. C2* `SAT` at `N_S` is
+  now `not_verified` (not a failed check issue); `require_verified=False`
+  accepts it and `step()` runs it, while strict mode still rejects it.
+- **New report fields and output.** `CompileReport` gains `not_verified`,
+  `checks`, `check_counts`, `verified`, and `summary()`; `format()` prints
+  `verified` and `check_counts`. Look for `consistency` and per-phase check
+  keys in `checks`, including `#2` suffixes for duplicate phase names.
+- **Stricter compile checks.** Unresolvable annotations are now consistency
+  issues (not warnings), callable guard reads through the mapping interface
+  are tracked, malformed transition structures leave C3 `not_verified`, and
+  `ODESystem.dt` differing from `base_dt` is warned about while the
+  continuous phase still integrates over `base_dt` every tick.
