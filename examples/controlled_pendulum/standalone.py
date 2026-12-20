@@ -2,13 +2,31 @@ from __future__ import annotations
 
 import argparse
 import math
+import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
 import casadi as ca
 import numpy as np
+from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 
 import regelum as rg
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from examples import figstyle
+
+DEFAULT_STEPS = 700
+DEFAULT_OUTPUT = Path("docs/assets/examples/pendulum/controlled_pendulum_response_torque4.svg")
+Sample = tuple[float, float, float, float]
+
+
+def _trim_yticks(ax: Axes) -> None:
+    low, high = ax.get_ylim()
+    ax.set_yticks([tick for tick in ax.get_yticks() if low <= tick <= high])
 
 
 class PendulumODE(rg.ODENode):
@@ -94,49 +112,31 @@ class Logger(rg.Node):
         return self.State(samples=state.samples)
 
 
-def plot(
-    samples: list[tuple[float, float, float, float]],
-    *,
-    output_path: Path | None = None,
-    show: bool = False,
-) -> None:
-    import matplotlib.pyplot as plt
-
+def draw(system: rg.PhasedReactiveSystem, samples: Sequence[Sample]) -> Figure:
+    """Phase graph, pendulum angle, angular velocity and control torque over time."""
+    th = figstyle.theme()
     time = [sample[0] for sample in samples]
     theta = [sample[1] for sample in samples]
     omega = [sample[2] for sample in samples]
     tau = [sample[3] for sample in samples]
 
-    plt.style.use("default")
-    fig, axes = plt.subplots(3, 1, figsize=(7.0, 5.2), sharex=True)
-
-    axes[0].plot(time, theta, label=r"$\theta$", color="#2563eb", linewidth=1.8)
-    axes[0].axhline(0.0, color="#111827", linestyle="--", linewidth=0.9, label="target")
-    axes[0].set_ylabel(r"$\theta$ [rad]")
-    axes[0].grid(alpha=0.25)
-    axes[0].legend(loc="upper right", frameon=False)
-
-    axes[1].plot(time, omega, label=r"$\omega$", color="#16a34a", linewidth=1.8)
-    axes[1].axhline(0.0, color="#111827", linestyle="--", linewidth=0.9)
-    axes[1].set_ylabel(r"$\omega$ [rad/s]")
-    axes[1].grid(alpha=0.25)
-    axes[1].legend(loc="upper right", frameon=False)
-
-    axes[2].plot(time, tau, drawstyle="steps-post", label=r"$\tau$", color="#dc2626", linewidth=1.8)
-    axes[2].axhline(4.0, color="#6b7280", linestyle=":", linewidth=0.9)
-    axes[2].axhline(-4.0, color="#6b7280", linestyle=":", linewidth=0.9)
-    axes[2].set_xlabel("time [s]")
-    axes[2].set_ylabel(r"$\tau$ [N m]")
-    axes[2].grid(alpha=0.25)
-    axes[2].legend(loc="upper right", frameon=False)
-
-    fig.tight_layout()
-    if output_path is not None:
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(output_path, bbox_inches="tight")
-    if show:
-        plt.show()
-    plt.close(fig)
+    board = figstyle.storyboard(system, side="left", plot_height=4.4)
+    angle_ax, omega_ax, torque_ax = board.plots.subplots(3, 1, sharex=True)
+    angle_ax.plot(time, theta, color=th.series[0])
+    figstyle.title(angle_ax, "Pendulum angle", unit="radians")
+    _trim_yticks(angle_ax)
+    omega_ax.plot(time, omega, color=th.series[6])
+    figstyle.title(omega_ax, "Angular velocity", unit="radians per second")
+    _trim_yticks(omega_ax)
+    torque_ax.step(time, tau, where="post", color=th.series[1])
+    figstyle.reference_line(torque_ax, Controller.tau_max, "torque limit")
+    figstyle.reference_line(torque_ax, -Controller.tau_max, "torque limit")
+    torque_ax.set_ylim(-Controller.tau_max - 0.5, Controller.tau_max + 0.5)
+    torque_ax.set_yticks([-Controller.tau_max, 0.0, Controller.tau_max])
+    figstyle.title(torque_ax, "Control torque", unit="newton metres")
+    torque_ax.set_xlabel("time (s)")
+    torque_ax.set_xlim(time[0], time[-1])
+    return board.fig
 
 
 def build_system(
@@ -168,16 +168,20 @@ def build_system(
     )
 
 
+def run_samples(system: rg.PhasedReactiveSystem, steps: int) -> list[Sample]:
+    system.run(steps)
+    return cast(list[Sample], system.read(Logger.State.samples))
+
+
 def run(
     theta0: float = math.pi,
     omega0: float = 0.0,
     kp: float = 14.0,
     kd: float = 4.0,
-    steps: int = 700,
-) -> list[tuple[float, float, float, float]]:
+    steps: int = DEFAULT_STEPS,
+) -> list[Sample]:
     system = build_system(theta0=theta0, omega0=omega0, kp=kp, kd=kd)
-    system.run(steps)
-    return cast(list[tuple[float, float, float, float]], system.read(Logger.State.samples))
+    return run_samples(system, steps)
 
 
 def main() -> None:
@@ -186,19 +190,13 @@ def main() -> None:
     parser.add_argument("--omega0", type=float, default=0.0)
     parser.add_argument("--kp", type=float, default=14.0)
     parser.add_argument("--kd", type=float, default=4.0)
-    parser.add_argument("--steps", type=int, default=700)
-    parser.add_argument("--output", type=Path)
-    parser.add_argument("--show", action="store_true")
+    parser.add_argument("--steps", type=int, default=DEFAULT_STEPS)
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args()
 
-    samples = run(
-        theta0=args.theta0,
-        omega0=args.omega0,
-        kp=args.kp,
-        kd=args.kd,
-        steps=args.steps,
-    )
-    plot(samples, output_path=args.output, show=args.show)
+    system = build_system(theta0=args.theta0, omega0=args.omega0, kp=args.kp, kd=args.kd)
+    samples = run_samples(system, args.steps)
+    figstyle.save(lambda: draw(system, samples), args.output)
     time, theta, omega, tau = samples[-1]
     print(f"time={time:.2f}")
     print(f"theta={theta:.6f}")

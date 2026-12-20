@@ -231,11 +231,12 @@ system.run(700)
 samples = system.read(Logger.State.samples)
 ```
 
-After that we unpack `time`, `sin_angle`, `cos_angle`, and `omega`, then draw
-two plots: trigonometric observer outputs on top and angular velocity below.
-This lets us inspect how the free pendulum swings and damps out over time.
+The standalone script draws the phase graph and two panels: the pendulum angle
+and the angular velocity over time in seconds. This lets us inspect how the
+free pendulum swings and damps out over time.
 
-![Free pendulum simulation result](../assets/examples/pendulum/free_pendulum_response.svg)
+![Free pendulum simulation result](../assets/examples/pendulum/free_pendulum_response.svg#only-light)
+![Free pendulum simulation result](../assets/examples/pendulum/free_pendulum_response-dark.svg#only-dark)
 
 ## Open In Marimo
 

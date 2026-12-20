@@ -290,12 +290,13 @@ uv run python examples/controlled_pendulum/standalone.py \
   --output docs/assets/examples/pendulum/controlled_pendulum_response_torque4.svg
 ```
 
-The plot shows angle, angular velocity, and the held torque. The stair-step
-torque trace is the direct sample-and-hold effect: `Controller` updates `tau`
-five times more slowly (`dt="0.05"`) than `pendulum_plant` is integrated
-(`dt="0.01"`).
+The figure shows the phase graph and three panels: the pendulum angle, the
+angular velocity, and the held torque over time. The stair-step torque trace is
+the direct sample-and-hold effect: `Controller` updates `tau` five times more
+slowly (`dt="0.05"`) than `pendulum_plant` is integrated (`dt="0.01"`).
 
-![Controlled pendulum simulation result](../assets/examples/pendulum/controlled_pendulum_response_torque4.svg)
+![Controlled pendulum simulation result](../assets/examples/pendulum/controlled_pendulum_response_torque4.svg#only-light)
+![Controlled pendulum simulation result](../assets/examples/pendulum/controlled_pendulum_response_torque4-dark.svg#only-dark)
 
 ## Open In Marimo
 

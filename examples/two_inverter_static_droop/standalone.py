@@ -2,13 +2,21 @@ from __future__ import annotations
 
 import argparse
 import math
-import shutil
+import sys
+from collections.abc import Sequence
 from pathlib import Path
+from typing import cast
 
-import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 
 import regelum as rg
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from examples import figstyle
 
 VoltageResistanceSample = tuple[float, float, float, float, float]
 
@@ -18,6 +26,29 @@ def repo_root() -> Path:
         if (parent / "pyproject.toml").exists() and (parent / "src" / "regelum").exists():
             return parent
     raise RuntimeError("Could not locate the regelum repository root.")
+
+
+DEFAULT_OUTPUT = (
+    repo_root()
+    / "docs"
+    / "assets"
+    / "examples"
+    / "two_inverter_static_droop"
+    / "lcl1_voltage_and_resistance.svg"
+)
+DEFAULT_CAPACITOR_OUTPUT = (
+    repo_root()
+    / "docs"
+    / "assets"
+    / "examples"
+    / "two_inverter_static_droop"
+    / "lcl1_capacitor_voltages.svg"
+)
+
+
+def _trim_yticks(ax: Axes) -> None:
+    low, high = ax.get_ylim()
+    ax.set_yticks([tick for tick in ax.get_yticks() if low <= tick <= high])
 
 
 def zero_abc() -> np.ndarray:
@@ -140,48 +171,41 @@ def advance_phase_turns(phase_turns: float, frequency_hz: float, dt: float) -> f
     return next_phase
 
 
-def save_lcl1_plot(samples: list[VoltageResistanceSample], output: Path) -> None:
-    output.parent.mkdir(parents=True, exist_ok=True)
+def draw_capacitor_voltages(samples: Sequence[VoltageResistanceSample]) -> Figure:
+    """Three-phase LCL1 capacitor voltages of the run."""
+    th = figstyle.theme()
     time = [row[0] for row in samples]
-    v1 = [row[1] for row in samples]
-    v2 = [row[2] for row in samples]
-    v3 = [row[3] for row in samples]
-    resistance = [row[4] for row in samples]
+    fig, ax = figstyle.figure(7.2, 3.4)
+    ax.plot(time, [row[1] for row in samples], color=th.series[0], label="phase A")
+    ax.plot(time, [row[2] for row in samples], color=th.series[1], label="phase B")
+    ax.plot(time, [row[3] for row in samples], color=th.series[2], label="phase C")
+    figstyle.title(ax, "LCL1 capacitor voltages", unit="volts")
+    figstyle.legend(ax)
+    _trim_yticks(ax)
+    ax.set_xlabel("time (s)")
+    ax.set_xlim(time[0], time[-1])
+    return fig
 
-    fig, voltage_ax = plt.subplots(figsize=(8.0, 4.8), dpi=100)
-    voltage_ax.plot(time, v1, label="AC phase A voltage", linewidth=1.2)
-    voltage_ax.plot(time, v2, label="AC phase B voltage", linewidth=1.2)
-    voltage_ax.plot(time, v3, label="AC phase C voltage", linewidth=1.2)
-    voltage_ax.set_xlabel("time, s")
-    voltage_ax.set_ylabel("AC phase voltage, V")
-    voltage_ax.set_xlim(min(time), max(time))
-    voltage_ax.grid(True, alpha=0.25)
 
-    resistance_ax = voltage_ax.twinx()
-    resistance_ax.step(
-        time,
-        resistance,
-        where="post",
-        color="black",
-        linestyle="--",
-        linewidth=1.2,
-        label="load resistance",
-    )
-    resistance_ax.set_ylabel("load resistance, Ohm")
+def draw(system: rg.PhasedReactiveSystem, samples: Sequence[VoltageResistanceSample]) -> Figure:
+    """Phase graph, LCL1 capacitor voltages and switched load resistance."""
+    th = figstyle.theme()
+    time = [row[0] for row in samples]
+    board = figstyle.storyboard(system, side="left", plot_height=4.2, show_nodes=False)
+    voltage_ax, resistance_ax = board.plots.subplots(2, 1, sharex=True)
+    voltage_ax.plot(time, [row[1] for row in samples], color=th.series[0], label="phase A")
+    voltage_ax.plot(time, [row[2] for row in samples], color=th.series[1], label="phase B")
+    voltage_ax.plot(time, [row[3] for row in samples], color=th.series[2], label="phase C")
+    figstyle.title(voltage_ax, "LCL1 capacitor voltages", unit="volts")
+    figstyle.legend(voltage_ax)
+    _trim_yticks(voltage_ax)
 
-    voltage_lines, voltage_labels = voltage_ax.get_legend_handles_labels()
-    resistance_lines, resistance_labels = resistance_ax.get_legend_handles_labels()
-    fig.legend(
-        voltage_lines + resistance_lines,
-        voltage_labels + resistance_labels,
-        loc="upper center",
-        bbox_to_anchor=(0.5, 0.99),
-        ncol=4,
-        frameon=False,
-    )
-    fig.tight_layout(rect=(0.0, 0.0, 1.0, 0.92))
-    fig.savefig(output)
-    plt.close(fig)
+    resistance_ax.step(time, [row[4] for row in samples], where="post", color=th.series[0])
+    figstyle.title(resistance_ax, "Load resistance", unit="ohms")
+    _trim_yticks(resistance_ax)
+    resistance_ax.set_xlabel("time (s)")
+    resistance_ax.set_xlim(time[0], time[-1])
+    return board.fig
 
 
 class MasterDroop(rg.Node):
@@ -661,34 +685,20 @@ def build_system(*, steps: int = 2000) -> rg.PhasedReactiveSystem:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--steps", type=int, default=2000)
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=Path(__file__).resolve().parent / "lcl1_voltage_and_resistance.svg",
-    )
-    parser.add_argument(
-        "--docs-output",
-        type=Path,
-        default=repo_root()
-        / "docs"
-        / "assets"
-        / "examples"
-        / "two_inverter_static_droop"
-        / "lcl1_voltage_and_resistance.svg",
-    )
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--capacitor-output", type=Path, default=DEFAULT_CAPACITOR_OUTPUT)
     args = parser.parse_args()
 
     system = build_system(steps=args.steps)
     system.run(args.steps)
     snapshot = system.snapshot()
-    samples = snapshot["Logger.samples"]
-    save_lcl1_plot(samples, args.output)
-    args.docs_output.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(args.output, args.docs_output)
+    samples = cast(list[VoltageResistanceSample], snapshot["Logger.samples"])
+    figstyle.save(lambda: draw(system, samples), args.output)
+    figstyle.save(lambda: draw_capacitor_voltages(samples), args.capacitor_output)
     print(f"steps={args.steps}")
     print(f"samples={len(samples)}")
     print(args.output.resolve())
-    print(args.docs_output.resolve())
+    print(args.capacitor_output.resolve())
 
 
 if __name__ == "__main__":

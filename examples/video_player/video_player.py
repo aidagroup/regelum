@@ -15,12 +15,33 @@ Phase graph::
 
 from __future__ import annotations
 
+import argparse
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from typing import cast
+
+from matplotlib.axes import Axes
+from matplotlib.figure import Figure
+
 import regelum as rg
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from examples import figstyle
 
 TICK_DT_SECONDS = 1.0
 BITRATE_LADDER_KBPS = (240, 480, 720, 1080, 2160)
 TOP_BITRATE_KBPS = BITRATE_LADDER_KBPS[-1]
 STALL_HORIZON_SECONDS = 4.0
+DEFAULT_STEPS = 30
+DEFAULT_OUTPUT = Path("docs/assets/examples/video_player/video_player.svg")
+
+
+def _trim_yticks(ax: Axes) -> None:
+    low, high = ax.get_ylim()
+    ax.set_yticks([tick for tick in ax.get_yticks() if low <= tick <= high])
 
 
 class Network(rg.Node):
@@ -193,7 +214,55 @@ def build_system() -> rg.PhasedReactiveSystem:
     )
 
 
+def draw(system: rg.PhasedReactiveSystem, history: Sequence[Logger.Sample]) -> Figure:
+    """Phase graph, branch ribbon and the logged run signals of the player."""
+    th = figstyle.theme()
+    colors = {"drop_quality": th.series[7]}
+    ticks = [index + 1 for index in range(len(history))]
+    buffers = [sample[3] for sample in history]
+    bitrates = [sample[2] for sample in history]
+    bandwidths = [sample[1] for sample in history]
+    branches = ["drop_quality" if sample[4] else "play" for sample in history]
+
+    board = figstyle.storyboard(system, side="left", plot_height=4.0, colors=colors)
+    ribbon, buffer_ax, rate_ax = board.plots.subplots(
+        3, 1, sharex=True, height_ratios=[0.11, 1.0, 1.0]
+    )
+    patches = figstyle.phase_ribbon(ribbon, ticks, branches, colors)
+    figstyle.legend(ribbon, handles=patches)
+    signal_axes = (buffer_ax, rate_ax)
+    figstyle.phase_bands(signal_axes, ticks, branches, colors)
+
+    buffer_ax.plot(ticks, buffers, color=th.series[0])
+    buffer_ax.set_ylim(0.0, max(max(buffers), STALL_HORIZON_SECONDS) * 1.1)
+    figstyle.reference_line(buffer_ax, STALL_HORIZON_SECONDS, "stall horizon")
+    figstyle.title(buffer_ax, "Buffer level", unit="seconds of video")
+    _trim_yticks(buffer_ax)
+
+    rate_ax.plot(ticks, bandwidths, color=th.series[0], label="bandwidth")
+    rate_ax.step(
+        ticks,
+        bitrates,
+        where="post",
+        color=th.ink,
+        linewidth=1.1,
+        label="target bitrate",
+    )
+    figstyle.title(rate_ax, "Bandwidth and target bitrate", unit="kbps")
+    figstyle.legend(rate_ax)
+    _trim_yticks(rate_ax)
+    rate_ax.set_xticks(range(5, ticks[-1] + 1, 5))
+    rate_ax.set_xlabel("tick")
+    rate_ax.set_xlim(ticks[0] - 0.5, ticks[-1] + 0.5)
+    return board.fig
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Run the adaptive-bitrate video player example.")
+    parser.add_argument("--steps", type=int, default=DEFAULT_STEPS)
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    args = parser.parse_args()
+
     system = build_system()
     report = system.compile_report
     print(f"compile_ok = {report.ok}, verified = {report.verified}")
@@ -206,7 +275,7 @@ def main() -> None:
     print()
     print("tick | bw(kbps) | bitrate | buffer(s) | stall? | path")
     print("-----+----------+---------+-----------+--------+----------------------")
-    for _ in range(30):
+    for _ in range(args.steps):
         records = system.step()
         path_phases: list[str] = []
         for record in records:
@@ -222,6 +291,8 @@ def main() -> None:
             f"{str(snapshot['QualityPolicy.stalling']):>6} | "
             f"{path}"
         )
+    history = cast(list[Logger.Sample], system.snapshot()["Logger.history"])
+    figstyle.save(lambda: draw(system, history), args.output)
 
 
 if __name__ == "__main__":
