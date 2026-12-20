@@ -31,6 +31,48 @@ if sys.version_info >= (3, 11):
 else:
     from typing_extensions import dataclass_transform
 
+if sys.version_info >= (3, 14):
+    import annotationlib
+
+    def _own_annotations(owner: Any) -> dict[str, Any]:
+        """Annotations declared directly on ``owner`` (PEP 649/749 aware)."""
+        try:
+            return dict(annotationlib.get_annotations(owner, format=annotationlib.Format.VALUE))
+        except Exception:
+            return dict(
+                annotationlib.get_annotations(owner, format=annotationlib.Format.FORWARDREF)
+            )
+
+    def _signature(callable_: Any) -> inspect.Signature:
+        """``inspect.signature`` that never evaluates deferred annotations eagerly."""
+        return inspect.signature(callable_, annotation_format=annotationlib.Format.FORWARDREF)
+
+else:
+
+    def _own_annotations(owner: Any) -> dict[str, Any]:
+        """Annotations declared directly on ``owner``."""
+        return dict(owner.__dict__.get("__annotations__", {}))
+
+    def _signature(callable_: Any) -> inspect.Signature:
+        return inspect.signature(callable_)
+
+
+def _callable_globals(callable_: Any, fallback: dict[str, Any]) -> dict[str, Any]:
+    """Globals of the module in which ``callable_`` was defined."""
+    try:
+        target = inspect.unwrap(callable_)
+    except ValueError:
+        target = callable_
+    target = getattr(target, "__func__", target)
+    namespace = getattr(target, "__globals__", None)
+    return namespace if isinstance(namespace, dict) else fallback
+
+
+def _module_globals(owner: Any) -> dict[str, Any]:
+    module = sys.modules.get(getattr(owner, "__module__", ""))
+    return vars(module) if module is not None else {}
+
+
 T = TypeVar("T")
 StateSnapshot = dict[str, Any]
 Predicate = Callable[[StateSnapshot], bool]
@@ -464,7 +506,7 @@ def src(
 
 def _call_initial_value(initial: Callable[..., Any], node: Node) -> Any:
     try:
-        signature = inspect.signature(initial)
+        signature = _signature(initial)
     except (TypeError, ValueError):
         return initial()
 
@@ -487,7 +529,7 @@ def _call_initial_value(initial: Callable[..., Any], node: Node) -> Any:
 
 def _accepts_keyword(callable_: Callable[..., Any], keyword: str) -> bool:
     try:
-        signature = inspect.signature(callable_)
+        signature = _signature(callable_)
     except (TypeError, ValueError):
         return False
     for parameter in signature.parameters.values():
@@ -762,7 +804,7 @@ def _collect_update_input_ports(node_cls: type[Node]) -> dict[str, InputPort[Any
     if update is None:
         return {}
     try:
-        signature = inspect.signature(update)
+        signature = _signature(update)
     except (TypeError, ValueError):
         return {}
     inputs: dict[str, InputPort[Any]] = {}
@@ -779,11 +821,40 @@ def _collect_update_input_ports(node_cls: type[Node]) -> dict[str, InputPort[Any
     return inputs
 
 
-def _class_annotations(cls: type[Any]) -> dict[str, Any]:
-    annotations: dict[str, Any] = {}
+def _class_annotation_entries(cls: type[Any]) -> dict[str, tuple[Any, dict[str, Any]]]:
+    """Map every annotated field of ``cls`` to its annotation and declaring-module globals.
+
+    Each annotation is resolved in the module where it is written, so a node class that
+    inherits annotated fields from a base class in another module resolves them exactly
+    as the base class does.
+    """
+    entries: dict[str, tuple[Any, dict[str, Any]]] = {}
     for base in reversed(cls.__mro__):
-        annotations.update(base.__dict__.get("__annotations__", {}))
-    return annotations
+        if base is object:
+            continue
+        globalns = _module_globals(base)
+        for name, annotation in _own_annotations(base).items():
+            entries[name] = (annotation, globalns)
+    return entries
+
+
+def _class_annotations(cls: type[Any]) -> dict[str, Any]:
+    return {name: annotation for name, (annotation, _) in _class_annotation_entries(cls).items()}
+
+
+def _resolve_class_annotations(
+    cls: type[Any],
+    *,
+    localns: dict[str, Any],
+) -> tuple[dict[str, Any], list[tuple[str, Any, Exception]]]:
+    resolved: dict[str, Any] = {}
+    errors: list[tuple[str, Any, Exception]] = []
+    for name, (annotation, globalns) in _class_annotation_entries(cls).items():
+        try:
+            resolved[name] = _resolve_annotation(annotation, globalns=globalns, localns=localns)
+        except Exception as exc:
+            errors.append((name, annotation, exc))
+    return resolved, errors
 
 
 def _resolve_annotation(
@@ -830,7 +901,7 @@ def _collect_update_state_parameter_names(
     if update is None or state_cls is None:
         return ()
     try:
-        signature = inspect.signature(update)
+        signature = _signature(update)
     except (TypeError, ValueError):
         return ()
     module = sys.modules[node_cls.__module__]
@@ -847,7 +918,7 @@ def _collect_update_state_parameter_names(
     }
     hints, _ = _resolve_annotations(
         raw_annotations,
-        globalns=vars(module),
+        globalns=_callable_globals(update, vars(module)),
         localns=localns,
     )
     state_parameters: list[str] = []
@@ -879,10 +950,8 @@ def _install_annotated_ports(
 ) -> None:
     if nested_cls is None:
         return
-    module = sys.modules[node_cls.__module__]
-    hints, _ = _resolve_annotations(
-        _class_annotations(nested_cls),
-        globalns=vars(module),
+    hints, _ = _resolve_class_annotations(
+        nested_cls,
         localns={node_cls.__name__: node_cls},
     )
     for name, annotation in hints.items():

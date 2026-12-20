@@ -38,7 +38,7 @@ from regelum.core._base import (
     VarPort,
     VarSource,
     Z3Context,
-    _class_annotations,
+    _callable_globals,
     _class_output_paths,
     _evaluate_guard,
     _gcd_fraction,
@@ -47,7 +47,9 @@ from regelum.core._base import (
     _node_output_path,
     _normalize_output_path,
     _resolve_annotations,
+    _resolve_class_annotations,
     _resolve_lazy_source,
+    _signature,
     _source_path,
     _z3_variable_for_type,
     terminate,
@@ -494,7 +496,7 @@ def _resolve_guard_variable_path(
 
 def _run_requires_inputs(node: Node) -> bool:
     try:
-        signature = inspect.signature(node.update)
+        signature = _signature(node.update)
     except (TypeError, ValueError):
         return True
     state_parameter_names = set(node.__class__._update_state_parameter_names)
@@ -1467,9 +1469,8 @@ def _namespace_annotation_issues(
 ) -> list[CompileIssue]:
     if namespace_cls is None:
         return []
-    _, errors = _resolve_annotations(
-        _class_annotations(namespace_cls),
-        globalns=globalns,
+    _, errors = _resolve_class_annotations(
+        namespace_cls,
         localns={node_cls.__name__: node_cls},
     )
     return [
@@ -1486,7 +1487,7 @@ def _method_annotation_issues(
     localns: dict[str, Any],
 ) -> list[CompileIssue]:
     try:
-        signature = inspect.signature(method)
+        signature = _signature(method)
     except (TypeError, ValueError):
         return []
     annotations: dict[str, Any] = {}
@@ -1498,7 +1499,7 @@ def _method_annotation_issues(
         annotations[f"{method_name}.return"] = signature.return_annotation
     _, errors = _resolve_annotations(
         annotations,
-        globalns=globalns,
+        globalns=_callable_globals(method, globalns),
         localns=localns,
     )
     return [
@@ -1581,11 +1582,8 @@ def _state_type_hints(node_cls: type[Node]) -> dict[str, Any]:
     namespace_cls = node_cls._output_namespace_cls
     if namespace_cls is None:
         return {}
-    module = sys.modules.get(node_cls.__module__)
-    globalns = vars(module) if module is not None else {}
-    hints, _ = _resolve_annotations(
-        _class_annotations(namespace_cls),
-        globalns=globalns,
+    hints, _ = _resolve_class_annotations(
+        namespace_cls,
         localns={node_cls.__name__: node_cls},
     )
     return hints
