@@ -576,6 +576,32 @@ def test_unresolvable_update_parameter_annotation_is_reported() -> None:
     ]
 
 
+def test_unresolvable_inherited_update_annotation_is_reported() -> None:
+    class BrokenBase(rg.Node):
+        class State(rg.NodeState):
+            seen: int = rg.var(init=0)
+
+        def update(
+            self,
+            value: "UndefinedValue" = 1,  # noqa: F821  # ty: ignore[unresolved-reference]
+        ) -> State:
+            return self.State(seen=0)
+
+    class BrokenChild(BrokenBase):
+        pass
+
+    report = _inspect(BrokenChild(), transitions=(rg.Goto(rg.terminate),))
+
+    assert report.checks["consistency"] == "failed"
+    assert [(issue.location, issue.message) for issue in report.issues] == [
+        (
+            "BrokenChild.update.value",
+            "type annotation 'UndefinedValue' could not be resolved "
+            "(NameError: name 'UndefinedValue' is not defined)",
+        )
+    ]
+
+
 def test_unresolvable_dstate_annotation_is_reported() -> None:
     class BrokenODE(rg.ODENode):
         class State(rg.NodeState):

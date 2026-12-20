@@ -33,3 +33,11 @@ class BaseIntegrator(rg.ODENode):
 
     def dstate(self, state: State, *, time: np.ndarray | float) -> State:  # ty: ignore[invalid-method-override]
         return self.State(x=1.0)
+
+
+class InheritedUpdateBase(rg.Node):
+    class State(rg.NodeState):
+        count: int = rg.var(init=0)
+
+    def update(self, kind: Kind = Kind.A) -> State:
+        return self.State(count=self.State.count + (1 if kind is Kind.A else 0))

@@ -12,6 +12,10 @@ class SubIntegrator(base.BaseIntegrator):
     pass
 
 
+class SubInheritedUpdate(base.InheritedUpdateBase):
+    pass
+
+
 def _system(*nodes: object) -> rg.PhasedReactiveSystem:
     return rg.PhasedReactiveSystem(
         phases=[
@@ -37,6 +41,13 @@ def test_subclass_from_other_module_resolves_inherited_state_annotations() -> No
 
 def test_subclass_from_other_module_resolves_inherited_dstate_annotations() -> None:
     system = _system(rg.ODESystem(nodes=(SubIntegrator(),), dt="0.1"))
+
+    assert system.compile_report.ok
+    assert system.compile_report.checks["consistency"] == "verified"
+
+
+def test_subclass_from_other_module_resolves_inherited_update_annotations() -> None:
+    system = _system(SubInheritedUpdate())
 
     assert system.compile_report.ok
     assert system.compile_report.checks["consistency"] == "verified"

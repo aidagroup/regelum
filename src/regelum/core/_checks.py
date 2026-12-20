@@ -1569,7 +1569,7 @@ def _annotation_resolution_issues(nodes: tuple[Node, ...]) -> list[CompileIssue]
         issues.extend(
             _namespace_annotation_issues(node_cls, node_cls._output_namespace_cls, globalns)
         )
-        update = node_cls.__dict__.get("update")
+        update = getattr(node_cls, "update", None)
         if update is not None:
             issues.extend(
                 _method_annotation_issues(
