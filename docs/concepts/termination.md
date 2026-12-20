@@ -107,23 +107,26 @@ There is no need to reach the full bound to pass.
 | --- | --- | --- |
 | UNSAT at any checked depth | No path of that length exists; this SCC is certified. | Continue checking other SCCs. |
 | SAT below N_S, or without a finite bound | A finite internal path exists; termination remains unproved (`not_verified`: checking budget exhausted). | Increase the depth budget if appropriate, or simplify the model. |
-| SAT at N_S | Infinite local residence is possible from some domain-valid entry state (failed check issue). | Inspect guards and state ownership; increasing depth cannot help. |
+| SAT at N_S | A path of length `N_S` exists in the declared-interface abstraction; termination is not certified (`not_verified`). | Inspect guards and state ownership; increasing depth cannot turn SAT into UNSAT under the abstraction. |
 | UNKNOWN | Z3 could not decide the formula (`not_verified`). | Simplify the encoding; do not treat this as a pass. |
 | Unsupported symbolic encoding or callable internal guards | This check cannot encode the component (`not_verified`). | Express internal guards using symbolic `rg.V(...)` expressions. |
 
 SAT at N_S is **not automatically a reachable infinite tick**: the starting
-state of the local witness may be unreachable from the initial phase. This
-explains why a system that terminates in practice can still fail compilation.
-The checker is sufficient rather than complete for reachable tick termination.
+state of the local witness may be unreachable from the initial phase, and it
+is a counterexample in the declared-interface abstraction rather than a proof
+of nontermination. This explains why a system that terminates in practice can
+still be `not_verified` and rejected by strict compilation. The checker is
+sufficient rather than complete for reachable tick termination.
 
-Only SAT at the finite stopping bound (`N_S`) produces a compile issue in
-`compile_report.issues`. An uncertified result from UNKNOWN, an unsupported
-encoding, callable internal guards, or an exhausted depth budget is recorded
-in `compile_report.not_verified` with status `not_verified` in
+No C2* outcome produces a compile issue in `compile_report.issues`: a C2*
+`SAT` at `N_S`, `SAT` below it, UNKNOWN, an unsupported encoding, callable
+internal guards, or an exhausted depth budget is recorded in
+`compile_report.not_verified` with status `not_verified` in
 `compile_report.checks`; it is never reported as verified. In default strict
 mode, both an issue and a `not_verified` entry raise `CompileError`;
 `require_verified=False` accepts `not_verified` entries while still rejecting
-issues. To inspect both diagnostics without accepting them as a proof:
+issues, and `step()` runs whenever the report has no issues. To inspect the
+diagnostics without accepting them as a proof:
 
 ```python
 system = rg.PhasedReactiveSystem(

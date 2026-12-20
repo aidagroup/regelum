@@ -983,10 +983,9 @@ def _check_c2star_checks(
 ) -> list[tuple[str, CheckResult]]:
     """Certify bounded residence in every cyclic phase SCC under F_max.
 
-    Only UNSAT certifies termination. SAT at the finite stopping bound is a
-    genuine violation; SAT below it or without a bound, UNKNOWN, and
-    unsupported encodings are reported as not verified. Depths count
-    transitions, not cycle traversals.
+    Only UNSAT certifies termination. SAT at the finite stopping bound, SAT
+    below it or without a bound, UNKNOWN, and unsupported encodings are
+    reported as not verified. Depths count transitions, not cycle traversals.
     """
     for name, value in (("depth", depth), ("max_depth", max_depth)):
         if value is None and name == "depth":
@@ -1215,11 +1214,11 @@ def _check_scc_paths(
             return result
         state, current = post, following
     if bound is not None and limit >= bound:
-        detail = (
-            f"SAT at finite bound N_S={bound}; infinite local residence is possible, "
-            "but global nontermination requires a reachable entry"
+        result.add_not_verified(
+            location,
+            f"C2*: path of length N_S={bound} exists in the declared-interface "
+            "abstraction; termination not certified",
         )
-        result.issues.append(CompileIssue(location=location, message=f"C2*: {detail}"))
     else:
         detail = (
             f"C2* not verified: SAT through depth {limit}; "

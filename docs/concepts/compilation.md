@@ -130,10 +130,11 @@ exceeds the budget or some domains are infinite.
 The parameters count **internal SCC transitions, not cycle traversals**.
 The name `C2*` denotes this SCC criterion throughout the current documentation.
 
-SAT at the finite bound establishes possible infinite **local** residence, not
-necessarily a reachable infinite tick, and is reported as a failed check issue.
-SAT below the bound, solver UNKNOWN, unsupported internal guards, and exhausted
-budgets leave termination unproved; they are reported in
+SAT at the finite bound means a path of length `N_S` exists in the
+declared-interface (havoc) abstraction; it is a possible local witness, not
+necessarily a reachable infinite tick and not a proof of nontermination.
+SAT at the bound, SAT below the bound, solver UNKNOWN, unsupported internal
+guards, and exhausted budgets leave termination unproved; they are reported in
 `compile_report.not_verified` with status `not_verified` in
 `compile_report.checks` and never count as passed; in strict mode they raise
 `CompileError` (see [Strictness](#strictness)). The checker is sufficient, not
@@ -268,8 +269,8 @@ print(system.compile_report.issues)
 ### Strictness
 
 Every check ends with one of three outcomes: `verified`, `not_verified` (the
-check could not be completed; the reason is recorded), or `failed` (a violation
-was detected and recorded as an issue).
+check could not be completed; the reason is recorded), or `failed` (the check
+completed and found a violation of the property, recorded as an issue).
 
 A strict system runs only when every check is verified: with `strict=True` (the
 default), the constructor raises `CompileError` when `compile_report.issues` or
@@ -342,7 +343,7 @@ True
 Read this output as follows:
 
 - `ok=True` means compilation produced no errors (`issues` is empty).
-- `issues=()` means nothing was rejected. If a structural or C1/C2*/C3 check
+- `issues=()` means nothing was rejected. If a structural or C1/C3 check
   fails, this tuple contains `CompileIssue` objects naming the phase and
   condition.
 - `warnings=()` means there are no non-fatal structural warnings.
@@ -616,7 +617,7 @@ which `Mode.flag` remains true on every traversal. Regelum rejects the cycle:
     ```
 
 ```text
-SCC {a, b}: C2*: SAT at finite bound N_S=4; infinite local residence is possible, but global nontermination requires a reachable entry
+SCC {a, b}: C2*: path of length N_S=4 exists in the declared-interface abstraction; termination not certified
 ```
 
 Here `R_S=['Mode.flag']`: the component controls the same state
@@ -648,7 +649,7 @@ C2 fails because the phase graph is cyclic, and C2* also fails immediately:
     ```
 
 ```text
-SCC {a, b}: C2*: SAT at finite bound N_S=2; infinite local residence is possible, but global nontermination requires a reachable entry
+SCC {a, b}: C2*: path of length N_S=2 exists in the declared-interface abstraction; termination not certified
 ```
 
 `R_S=[]` means no cycle-owned state variable is needed to keep the loop alive;

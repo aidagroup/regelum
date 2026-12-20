@@ -41,7 +41,7 @@ def test_acyclic_and_singleton_loop():
     assert not check([rg.Phase("a", nodes=(), transitions=(rg.Goto(rg.terminate),))])
     issues = check([rg.Phase("a", nodes=(), transitions=(rg.Goto("a"),))])
     assert "N_S=1" in issues[0].message
-    assert "reachable entry" in issues[0].message
+    assert "termination not certified" in issues[0].message
 
 
 def test_split_writes_and_early_unsat_with_large_bound():
@@ -147,7 +147,7 @@ def test_local_loop_is_not_reported_as_global_nontermination():
     ]
     # The only reachable loop entry has x=false and exits; arbitrary x=true loops.
     issues = check(phases, [bit])
-    assert "global nontermination requires a reachable entry" in issues[0].message
+    assert "termination not certified" in issues[0].message
 
 
 def test_c2star_public_budget_counts_scc_transitions():

@@ -551,6 +551,81 @@ def test_c2star_exhausted_depth_budget_is_not_verified() -> None:
     ]
 
 
+def test_c2star_sat_at_finite_bound_is_not_verified_and_runnable() -> None:
+    class Done(rg.Node):
+        class State(rg.NodeState):
+            done: bool = rg.var(init=False)
+
+        def update(self) -> State:
+            return self.State(done=True)
+
+    def build_phases() -> list[rg.Phase]:
+        done = Done()
+        return [
+            rg.Phase(
+                "a",
+                nodes=(done,),
+                transitions=(
+                    rg.If(rg.V(Done.State.done), rg.terminate, name="stop"),
+                    rg.Else("a", name="again"),
+                ),
+                is_initial=True,
+            )
+        ]
+
+    with pytest.raises(rg.CompileError) as exc_info:
+        rg.PhasedReactiveSystem(phases=build_phases())
+
+    report = exc_info.value.report
+    assert report.ok
+    assert not report.verified
+    assert report.issues == ()
+    assert report.checks["C2*:{a}"] == "not_verified"
+    assert _messages(report) == [
+        "SCC {a}: C2*: path of length N_S=2 exists in the declared-interface "
+        "abstraction; termination not certified"
+    ]
+
+    system = rg.PhasedReactiveSystem(phases=build_phases(), require_verified=False)
+    records = system.step()
+
+    assert [record.phase for record in records] == ["a"]
+    assert system.snapshot()["Done.done"] is True
+    assert system.read(rg.Clock.tick) == 1
+
+
+def test_c2star_solver_unknown_is_not_verified(monkeypatch) -> None:
+    class UnknownSolver:
+        def add(self, *args: Any) -> None:
+            pass
+
+        def check(self) -> Any:
+            return z3.unknown
+
+        def reason_unknown(self) -> str:
+            return "test resource limit"
+
+    monkeypatch.setattr(_checks.z3, "Solver", UnknownSolver)
+    phases = [
+        rg.Phase(
+            "A",
+            nodes=(),
+            transitions=(rg.Goto("A"),),
+            is_initial=True,
+        )
+    ]
+
+    results = _checks._check_c2star_checks(tuple(phases), (), depth=None, max_depth=64)
+
+    assert [name for name, _ in results] == ["C2*:{A}"]
+    result = results[0][1]
+    assert result.issues == []
+    assert result.status == "not_verified"
+    assert [issue.message for issue in result.not_verified] == [
+        "C2* not verified at depth 1: solver UNKNOWN (test resource limit)"
+    ]
+
+
 def test_c2star_with_callable_internal_guard_is_not_verified() -> None:
     phases = [
         rg.Phase(
