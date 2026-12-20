@@ -65,6 +65,7 @@ nav:
       - Continuous Dynamics: concepts/continuous.md
       - Create, Compile, and Run: concepts/compilation.md
       - Tick Termination — C2*: concepts/termination.md
+      - Compile-Time Guarantees: concepts/guarantees.md
   - Examples:
       - Free Pendulum: examples/free_pendulum.md
       - Controlled Pendulum: examples/controlled_pendulum.md

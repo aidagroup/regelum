@@ -131,11 +131,17 @@ The parameters count **internal SCC transitions, not cycle traversals**.
 The name `C2*` denotes this SCC criterion throughout the current documentation.
 
 SAT at the finite bound establishes possible infinite **local** residence, not
-necessarily a reachable infinite tick. SAT below the bound, solver UNKNOWN,
-unsupported internal guards, and exhausted budgets leave termination unproved.
-These produce compile issues (and `CompileError` in strict mode); they never
-produce a termination certificate. The checker is sufficient, not complete for
+necessarily a reachable infinite tick, and is reported as a failed check issue.
+SAT below the bound, solver UNKNOWN, unsupported internal guards, and exhausted
+budgets leave termination unproved; they are reported in
+`compile_report.not_verified` with status `not_verified` in
+`compile_report.checks` and never count as passed. They do not block
+`strict=True` by default; pass `require_verified=True` to turn `not_verified`
+entries into `CompileError`. The checker is sufficient, not complete for
 termination from reachable tick entries.
+
+See [Compile-time guarantees and their boundaries](guarantees.md) for the
+complete list of outcomes, assumptions, and out-of-scope properties.
 
 See [Tick termination with C2*(n)](termination.md) for the definition,
 solver encoding, budget settings, diagnostics, and migration details.
@@ -158,8 +164,11 @@ Current Regelum checks these items concretely:
   `Else` chains into effective predicates. For symbolic predicates built with
   `rg.V(...)`, it uses Z3 to prove that no two effective predicates overlap and
   that their disjunction covers the relevant state space. For callable guards,
-  it samples finite state domains when possible. A failure reports either an
-  overlapping transition pair or a state where no transition is enabled.
+  it samples finite state domains when possible. A detected failure reports
+  either an overlapping transition pair or a state where no transition is
+  enabled. If the check cannot be completed (missing finite domain, sample
+  limit exceeded, unevaluable guard, solver UNKNOWN, or unsupported encoding),
+  it is marked `not_verified`, never passed.
 - **C2 and C2* tick termination.** An acyclic graph passes immediately.
   Otherwise, iterative SCC traversal finds the cyclic components and Z3 checks
   bounded internal paths as described above. No simple cycles are enumerated.
@@ -289,6 +298,8 @@ report = system.compile_report
 print(report.ok)
 print(report.issues)
 print(report.warnings)
+print(report.not_verified)
+print(report.checks)
 print(report.phase_schedules)
 print(report.minimal_initial_state_vars)
 print(report.required_initial_state_vars)
@@ -300,6 +311,8 @@ For the video player this prints:
 True
 ()
 ()
+()
+{'C-time': 'verified', 'C3:measure': 'verified', 'C1:measure': 'verified', 'C3:decide': 'verified', 'C1:decide': 'verified', 'C3:drop_quality': 'verified', 'C1:drop_quality': 'verified', 'C3:play': 'verified', 'C1:play': 'verified'}
 {'measure': ('Network',), 'decide': ('QualityPolicy',), 'drop_quality': ('BitrateController',), 'play': ('Decoder', 'MediaSession', 'Logger')}
 ('BitrateController.value', 'Logger.history', 'MediaSession.buffer_seconds')
 {'BitrateController.value': ('BitrateController.current', 'Decoder.bitrate_kbps', 'Logger.bitrate_kbps', 'QualityPolicy.bitrate_kbps'), 'Logger.history': ('Logger.history',), 'MediaSession.buffer_seconds': ('MediaSession.previous', 'QualityPolicy.buffer_seconds')}
@@ -307,10 +320,16 @@ True
 
 Read this output as follows:
 
-- `ok=True` means compilation produced no errors.
-- `issues=()` means nothing was rejected. If a C1/C2/C3 check fails, this tuple
-  contains `CompileIssue` objects naming the phase and condition.
+- `ok=True` means compilation produced no errors (`issues` is empty).
+- `issues=()` means nothing was rejected. If a structural or C1/C2*/C3 check
+  fails, this tuple contains `CompileIssue` objects naming the phase and
+  condition.
 - `warnings=()` means there are no non-fatal structural warnings.
+- `not_verified=()` means every check completed. A check that could not be
+  completed (for example, an unevaluable callable guard, incomplete finite
+  domain, sample limit, solver UNKNOWN, or exhausted depth budget) is listed
+  here and its `checks` entry is `not_verified`, never `verified`.
+- `checks` maps each check instance to `verified`, `not_verified`, or `failed`.
 - `phase_schedules` is the per-phase topological order. The `play` phase runs
   `Decoder` first, then `MediaSession`, then `Logger`, because the session
   reads `Decoder.State.fetched_seconds` and the logger reads the session state.
@@ -331,6 +350,8 @@ print(system.compile_report.format())
 ok = True
 issues = ()
 warnings = ()
+not_verified = ()
+checks = {'C-time': 'verified', 'C3:measure': 'verified', 'C1:measure': 'verified', 'C3:decide': 'verified', 'C1:decide': 'verified', 'C3:drop_quality': 'verified', 'C1:drop_quality': 'verified', 'C3:play': 'verified', 'C1:play': 'verified'}
 minimal_initial_state_vars = ('BitrateController.value', 'Logger.history', 'MediaSession.buffer_seconds')
 state_vars_without_initial = ('Decoder.fetched_seconds',)
 required_initial_state_vars = {'BitrateController.value': ('BitrateController.current', 'Decoder.bitrate_kbps', 'Logger.bitrate_kbps', 'QualityPolicy.bitrate_kbps'), 'Logger.history': ('Logger.history',), 'MediaSession.buffer_seconds': ('MediaSession.previous', 'QualityPolicy.buffer_seconds')}
@@ -381,7 +402,8 @@ Typical issues include:
 - state variable without initial value is read too early;
 - phase graph is incomplete;
 - transition target is unknown;
-- transition chain is malformed.
+- transition chain is malformed;
+- node/ODESystem `dt` is not an integer multiple of `base_dt` (`C-time` issue).
 
 ## C1, C2, C3, and C2* Examples
 
@@ -390,11 +412,12 @@ This is the C1 check.
 For the video player, the only non-trivial intra-phase dependency chain is
 `Decoder → MediaSession → Logger` in `play`, which is acyclic.
 
-For finite state variable domains, compilation also checks C3 by requiring exactly one
-enabled transition per sampled state.
 The branching in `decide` is `If(V(QualityPolicy.State.stalling),
-"drop_quality")` plus `Else("play")`, with `stalling: bool` — boolean has a
-finite domain, so C3 is verified statically.
+"drop_quality")` plus `Else("play")`, with `stalling: bool`.
+Because the guards are symbolic expressions, C3 is checked exactly with Z3
+(no finite sampling is required); the report marks `C3:decide` as `verified`.
+For callable guards, C3 samples the finite state domains instead, and reports
+`not_verified` if a domain is missing or the sample limit is exceeded.
 
 The video-player phase graph is acyclic, so it satisfies C2 directly and does
 not need a C2* cycle proof.
@@ -413,6 +436,8 @@ print(system.compile_report.format())
 ok = True
 issues = ()
 warnings = ()
+not_verified = ()
+checks = {'C-time': 'verified', 'C3:measure': 'verified', 'C1:measure': 'verified', 'C3:decide': 'verified', 'C1:decide': 'verified', 'C3:drop_quality': 'verified', 'C1:drop_quality': 'verified', 'C3:play': 'verified', 'C1:play': 'verified'}
 minimal_initial_state_vars = ('BitrateController.value', 'Logger.history', 'MediaSession.buffer_seconds')
 state_vars_without_initial = ('Decoder.fetched_seconds',)
 required_initial_state_vars = {'BitrateController.value': ('BitrateController.current', 'Decoder.bitrate_kbps', 'Logger.bitrate_kbps', 'QualityPolicy.bitrate_kbps'), 'Logger.history': ('Logger.history',), 'MediaSession.buffer_seconds': ('MediaSession.previous', 'QualityPolicy.buffer_seconds')}

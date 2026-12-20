@@ -240,11 +240,15 @@ If a system contains a continuous phase, the compiler also checks that the
 phase route reaches a continuous phase exactly once per tick. This is a
 symbolic feasibility check over transition guards: `update` implementations
 are treated as arbitrary Python, so after each phase every state variable
-written by that phase is modeled as a fresh symbolic value. A conditional route
-that can terminate without the continuous phase, or can reach it twice, is a
-compile error. Integrate continuous dynamics every base tick; use ordinary
-`Node.dt` for slower discrete controllers whose state is sampled and held by
-the plant.
+written by that phase is modeled as a fresh symbolic value. A feasible route
+that can terminate without the continuous phase, or can reach it twice, is
+reported as a compile issue. If the check cannot be completed (for example,
+non-symbolic transition guards, solver UNKNOWN, or an exhausted exploration
+budget), it is reported as `not_verified`, never as passed. Only one phase may
+contain `ODESystem` nodes. Integrate continuous dynamics every base tick; use
+ordinary `Node.dt` for slower discrete controllers whose state is sampled and
+held by the plant. ODE tolerances such as `rtol`/`atol` (SciPy) or
+`abstol`/`reltol` (CasADi) are per-`ODESystem` `options`, not global settings.
 
 With the CasADi numeric backend, Regelum caches `casadi.integrator` functions by
 step duration. The integrator itself runs over local time `tau = 0..duration`;
@@ -256,15 +260,24 @@ still see absolute physical time from the global clock.
 Every system has a base time step.
 The default is `base_dt="auto"`.
 
-For a fully discrete system, `auto` means `base_dt = 1`.
-If all explicitly scheduled discrete nodes have a larger common period, the
-compiler emits an idle-tick warning and suggests an explicit `base_dt`.
+For a fully discrete system, `auto` computes the greatest common divisor of
+all explicit node `dt` values; with no explicit `dt` values it stays `1`.
+`1/2` and `3/4`, for example, resolve to `1/4`. Because `auto` uses the GCD,
+an automatic schedule does not insert idle ticks and emits no idle-tick
+warning. For a discrete-only system, an explicit `base_dt` smaller than the
+common period of explicit node `dt` values emits an idle-tick warning
+suggesting the GCD.
 
 For a system with continuous dynamics, `auto` computes the greatest common
 divisor of all explicit discrete node `dt` values and all `ODESystem.dt`
 values. `ODESystem.dt` contributes to the common time grid; runtime integration
 still happens every tick over `base_dt`.
-Every node period must be an integer multiple of `base_dt`.
+Every node period must be an integer multiple of `base_dt`. If an explicit
+`base_dt` does not divide some node's `dt` (or `ODESystem.dt`), compilation
+records a `C-time` issue on that node with a message naming the node `dt` and
+`base_dt`; with `strict=True` this raises `CompileError`, and with
+`strict=False` the system can be constructed for inspection but `step()`
+refuses to run while the compile report has issues.
 
 ```python
 controller = Controller(dt="0.01")

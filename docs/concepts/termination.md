@@ -106,18 +106,25 @@ There is no need to reach the full bound to pass.
 | Result for one SCC | Meaning | Next action |
 | --- | --- | --- |
 | UNSAT at any checked depth | No path of that length exists; this SCC is certified. | Continue checking other SCCs. |
-| SAT below N_S, or without a finite bound | A finite internal path exists; termination remains unproved. | Increase the depth budget if appropriate, or simplify the model. |
-| SAT at N_S | Infinite local residence is possible from some domain-valid entry state. | Inspect guards and state ownership; increasing depth cannot help. |
-| UNKNOWN | Z3 could not decide the formula. | Simplify the encoding; do not treat this as a pass. |
-| Unsupported symbolic encoding or callable internal guards | This check cannot encode the component. | Express internal guards using symbolic `rg.V(...)` expressions. |
+| SAT below N_S, or without a finite bound | A finite internal path exists; termination remains unproved (`not_verified`: checking budget exhausted). | Increase the depth budget if appropriate, or simplify the model. |
+| SAT at N_S | Infinite local residence is possible from some domain-valid entry state (failed check issue). | Inspect guards and state ownership; increasing depth cannot help. |
+| UNKNOWN | Z3 could not decide the formula (`not_verified`). | Simplify the encoding; do not treat this as a pass. |
+| Unsupported symbolic encoding or callable internal guards | This check cannot encode the component (`not_verified`). | Express internal guards using symbolic `rg.V(...)` expressions. |
 
 SAT at N_S is **not automatically a reachable infinite tick**: the starting
 state of the local witness may be unreachable from the initial phase. This
 explains why a system that terminates in practice can still fail compilation.
 The checker is sufficient rather than complete for reachable tick termination.
 
-In default strict mode, an uncertified SCC produces a `CompileError`. To
-inspect issues without accepting them as a proof:
+Only SAT at the finite stopping bound (`N_S`) produces a compile issue in
+`compile_report.issues`. An uncertified result from UNKNOWN, an unsupported
+encoding, callable internal guards, or an exhausted depth budget is recorded
+in `compile_report.not_verified` with status `not_verified` in
+`compile_report.checks`; it is never reported as verified. In default strict
+mode, an issue raises `CompileError`; `not_verified` entries do not raise by
+default, but `PhasedReactiveSystem(..., require_verified=True)` turns them into
+a `CompileError`. To inspect both diagnostics without accepting them as a
+proof:
 
 ```python
 system = rg.PhasedReactiveSystem(
@@ -127,10 +134,15 @@ system = rg.PhasedReactiveSystem(
 )
 for issue in system.compile_report.issues:
     print(f"{issue.location}: {issue.message}")
+for issue in system.compile_report.not_verified:
+    print(f"not verified: {issue.location}: {issue.message}")
+print(system.compile_report.checks)
 ```
 
-`strict=False` does not make the system verified. The whole compilation passes
-only when `system.compile_report.ok` is true.
+`strict=False` does not make the system verified, and `compile_report.ok`
+means only that there are no issues. The whole compilation is verified only
+when `system.compile_report.ok` is true and `not_verified` is empty for every
+required check.
 
 ## Example: a cyclic graph that passes
 
