@@ -29,14 +29,81 @@ def test_discrete_node_dt_runs_on_period_and_holds_state_between_updates() -> No
     assert system.read(rg.Clock.time) == 3.0
 
 
-def test_discrete_auto_base_dt_keeps_one_and_warns_about_idle_ticks() -> None:
+def test_discrete_auto_base_dt_uses_gcd_of_explicit_node_dts() -> None:
     first = ScheduledCounter(name="first", dt=2)
     second = ScheduledCounter(name="second", dt=4)
 
     system = _one_phase_system(first, second)
 
+    assert system.base_dt == Fraction(2, 1)
+    assert not any("idle ticks" in warning.message for warning in system.compile_report.warnings)
+    assert system.compile_report.checks["C-time"] == "verified"
+
+
+def test_discrete_auto_base_dt_uses_fractional_gcd() -> None:
+    first = ScheduledCounter(name="first", dt="0.5")
+    second = ScheduledCounter(name="second", dt="0.75")
+
+    system = _one_phase_system(first, second)
+
+    assert system.base_dt == Fraction(1, 4)
+    assert system._period_ticks == {"first": 2, "second": 3}
+
+
+def test_discrete_auto_base_dt_stays_one_without_explicit_dts() -> None:
+    system = _one_phase_system(Counter())
+
     assert system.base_dt == Fraction(1, 1)
-    assert any("idle ticks" in warning.message for warning in system.compile_report.warnings)
+
+
+def test_explicit_base_dt_mismatch_is_compile_issue_in_strict_mode() -> None:
+    with pytest.raises(rg.CompileError) as exc_info:
+        _one_phase_system(ScheduledCounter(name="A", dt="0.5"), base_dt=1)
+
+    report = exc_info.value.report
+    assert not report.ok
+    assert any(
+        issue.location == "A"
+        and issue.message == "C-time: node dt=1/2 is not an integer multiple of base_dt=1"
+        for issue in report.issues
+    )
+    assert report.checks["C-time"] == "failed"
+
+
+def test_explicit_base_dt_mismatch_in_non_strict_mode_refuses_step() -> None:
+    system = _one_phase_system(ScheduledCounter(name="A", dt="0.5"), base_dt=1, strict=False)
+
+    assert not system.compile_report.ok
+    assert any(
+        issue.location == "A"
+        and issue.message == "C-time: node dt=1/2 is not an integer multiple of base_dt=1"
+        for issue in system.compile_report.issues
+    )
+    assert system.compile_report.checks["C-time"] == "failed"
+    with pytest.raises(RuntimeError, match="Cannot step\\(\\): compile report is not ok"):
+        system.step()
+
+
+def test_ode_system_dt_mismatch_with_explicit_base_dt_is_compile_issue() -> None:
+    ode = rg.ODESystem(nodes=(ConstantIntegrator(),), dt="0.3")
+    with pytest.raises(rg.CompileError) as exc_info:
+        rg.PhasedReactiveSystem(
+            phases=[
+                rg.Phase(
+                    "plant",
+                    nodes=(ode,),
+                    transitions=(rg.Goto(rg.terminate),),
+                    is_initial=True,
+                )
+            ],
+            base_dt="0.2",
+        )
+
+    assert any(
+        issue.location == "ODESystem"
+        and issue.message == "C-time: node dt=3/10 is not an integer multiple of base_dt=1/5"
+        for issue in exc_info.value.report.issues
+    )
 
 
 def test_explicit_base_dt_warns_when_schedule_has_idle_ticks() -> None:

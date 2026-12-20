@@ -245,28 +245,34 @@ def test_continuous_contract_rejects_havoced_guard_that_can_skip_plant() -> None
     )
 
 
-def test_continuous_contract_rejects_non_symbolic_guard_before_mandatory_plant() -> None:
+def test_continuous_contract_reports_not_verified_for_non_symbolic_guard() -> None:
     ode = rg.ODESystem(nodes=(ConstantIntegrator(),), dt="0.1")
+    phases = [
+        rg.Phase(
+            "route",
+            nodes=(),
+            transitions=(
+                rg.If(lambda _state: True, "plant", name="python-guard"),
+                rg.Else(rg.terminate, name="fallback"),
+            ),
+            is_initial=True,
+        ),
+        rg.Phase("plant", nodes=(ode,), transitions=(rg.Goto(rg.terminate),)),
+    ]
+    system = rg.PhasedReactiveSystem(phases=phases)
 
-    with pytest.raises(rg.CompileError) as exc_info:
-        rg.PhasedReactiveSystem(
-            phases=[
-                rg.Phase(
-                    "route",
-                    nodes=(),
-                    transitions=(
-                        rg.If(lambda _state: True, "plant", name="python-guard"),
-                        rg.Else(rg.terminate, name="fallback"),
-                    ),
-                    is_initial=True,
-                ),
-                rg.Phase("plant", nodes=(ode,), transitions=(rg.Goto(rg.terminate),)),
-            ],
-        )
-
+    assert system.compile_report.ok
+    assert system.compile_report.checks["continuous-phase-contract"] == "not_verified"
     assert any(
-        issue.location == "route.python-guard" and "non-symbolic transition guards" in issue.message
-        for issue in exc_info.value.report.issues
+        issue.location == "route.python-guard"
+        and "non-symbolic transition guards" in issue.message
+        for issue in system.compile_report.not_verified
+    )
+    with pytest.raises(rg.CompileError) as exc_info:
+        rg.PhasedReactiveSystem(phases=phases, require_verified=True)
+    assert any(
+        issue.location == "route.python-guard"
+        for issue in exc_info.value.report.not_verified
     )
 
 
