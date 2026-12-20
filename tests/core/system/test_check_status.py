@@ -125,6 +125,107 @@ def test_c3_callable_guard_reading_variable_without_finite_domain_is_not_verifie
     ]
 
 
+def _caught_guard(guard: Any) -> Any:
+    def run(state: Any) -> bool:
+        try:
+            return bool(guard(state))
+        except KeyError:
+            return True
+
+    return run
+
+
+def _keys_guard(state: Any) -> bool:
+    list(state.keys())
+    return True
+
+
+def _items_guard(state: Any) -> bool:
+    list(state.items())
+    return True
+
+
+def _values_guard(state: Any) -> bool:
+    list(state.values())
+    return True
+
+
+def _iter_guard(state: Any) -> bool:
+    list(iter(state))
+    return True
+
+
+def _copy_guard(state: Any) -> bool:
+    state.copy()
+    return True
+
+
+@pytest.mark.parametrize(
+    "guard",
+    [
+        lambda state: dict(state).get("FloatState.value", 1.0) > 0,
+        _caught_guard(lambda state: dict(state).get("FloatState.value", 1.0) > 0),
+        lambda state: state.setdefault("FloatState.value", 1.0) > 0,
+        _caught_guard(lambda state: state.setdefault("FloatState.value", 1.0) > 0),
+        _items_guard,
+        _caught_guard(_items_guard),
+        _keys_guard,
+        _values_guard,
+        _caught_guard(_values_guard),
+        _iter_guard,
+        _copy_guard,
+        _caught_guard(_copy_guard),
+        lambda state: state["FloatState.value"] > 0,
+        _caught_guard(lambda state: state["FloatState.value"] > 0),
+        lambda state: "FloatState.value" in state,
+        _caught_guard(lambda state: "FloatState.value" in state),
+        lambda state: state.get("FloatState.value", 1.0) > 0,
+        _caught_guard(lambda state: state.get("FloatState.value", 1.0) > 0),
+    ],
+    ids=[
+        "dict-conversion",
+        "dict-conversion-caught",
+        "setdefault",
+        "setdefault-caught",
+        "items",
+        "items-caught",
+        "keys",
+        "values",
+        "values-caught",
+        "iter",
+        "copy",
+        "copy-caught",
+        "getitem",
+        "getitem-caught",
+        "membership",
+        "membership-caught",
+        "get",
+        "get-caught",
+    ],
+)
+def test_c3_callable_guard_reads_are_tracked_through_mapping_interface(guard: Any) -> None:
+    report = _inspect(FloatState(), transitions=(rg.If(guard, rg.terminate, name="check"),))
+
+    assert report.ok
+    assert report.checks["C3:select"] == "not_verified"
+    assert _messages(report) == [
+        f"select.check: C3 not verified: guard reads 'FloatState.value', {NO_FINITE_DOMAIN}"
+    ]
+
+
+def test_c3_callable_guard_reading_only_finite_keys_through_mapping_is_verified() -> None:
+    report = _inspect(
+        Level(),
+        transitions=(
+            rg.If(lambda state: state["Level.value"] == 0, rg.terminate, name="zero"),
+            rg.Else(rg.terminate, name="other"),
+        ),
+    )
+
+    assert report.verified
+    assert report.checks["C3:select"] == "verified"
+
+
 def test_c3_callable_guard_reading_clock_is_not_verified() -> None:
     report = _inspect(
         Flag(),

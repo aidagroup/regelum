@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import inspect
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
 from itertools import product
-from typing import Annotated, Any, cast, get_args, get_origin
+from typing import Annotated, Any, Iterator, cast, get_args, get_origin
 
 import z3
 
@@ -1256,21 +1256,29 @@ def _check_c3_for_phase(
     reported_transitions: set[str] = set()
     reported_reasons: set[str] = set()
     for values in samples:
-        state = _SampledState(values, unsampled)
         enabled: list[str] = []
         unevaluable = False
         for transition in effective_transitions:
+            state = _SampledState(values, unsampled)
+            reason: str | None = None
             try:
-                if _evaluate_guard(transition.predicate, state):
-                    enabled.append(transition.name)
+                enabled_flag = _evaluate_guard(transition.predicate, state)
             except Exception as exc:
-                unevaluable = True
                 reason = _unevaluable_guard_message(exc, unsampled)
-                if transition.name in reported_transitions or reason in reported_reasons:
-                    continue
-                reported_transitions.add(transition.name)
-                reported_reasons.add(reason)
-                result.add_not_verified(f"{phase.name}.{transition.name}", reason)
+            else:
+                unsafe_read = state.first_unsafe_read()
+                if unsafe_read is not None:
+                    reason = _guard_read_message(unsafe_read, unsampled)
+                elif enabled_flag:
+                    enabled.append(transition.name)
+            if reason is None:
+                continue
+            unevaluable = True
+            if transition.name in reported_transitions or reason in reported_reasons:
+                continue
+            reported_transitions.add(transition.name)
+            reported_reasons.add(reason)
+            result.add_not_verified(f"{phase.name}.{transition.name}", reason)
         if unevaluable:
             continue
         if len(enabled) != 1:
@@ -1279,7 +1287,7 @@ def _check_c3_for_phase(
                     location=phase.name,
                     message=(
                         "C3 violation: expected exactly one enabled transition, "
-                        f"got {enabled or ['none']} at state {dict(state)}"
+                        f"got {enabled or ['none']} at state {values}"
                     ),
                 )
             )
@@ -1571,44 +1579,96 @@ def _base_type(annotation: Any) -> type[Any]:
     return object
 
 
-class _SampledState(dict):
-    """State snapshot used by the sampled C3 check of callable guards.
+class _SampledState(Mapping[str, Any]):
+    """Read-only state mapping used by the sampled C3 check of callable guards.
 
-    Reading a state variable that has no finite domain (or a ``Clock`` output)
-    raises ``KeyError``, also through ``get`` and ``in``, so a guard that depends
-    on such a variable is reported as not verified instead of being evaluated on
-    a default value.
+    Every key access is recorded in the mapping itself, so a read of a variable
+    that has no finite domain (or a ``Clock`` output) is detected even when the
+    guard catches the ``KeyError`` or reads through iteration, views, ``copy()``
+    or ``dict()``.
     """
 
     def __init__(self, values: dict[str, Any], unsampled: frozenset[str]) -> None:
-        super().__init__(values)
+        self._values = dict(values)
         self._unsampled = unsampled
+        self._reads: list[Any] = []
+
+    def _record(self, key: Any) -> None:
+        if key not in self._reads:
+            self._reads.append(key)
+
+    def _unsampled_in_order(self) -> list[str]:
+        state_keys = sorted(self._unsampled - SYSTEM_OUTPUTS)
+        clock_keys = sorted(self._unsampled & SYSTEM_OUTPUTS)
+        return [*state_keys, *clock_keys]
+
+    def _all_keys(self) -> list[str]:
+        return [*self._values, *self._unsampled_in_order()]
+
+    def __getitem__(self, key: str) -> Any:
+        self._record(key)
+        if key in self._unsampled:
+            raise KeyError(key)
+        return self._values[key]
+
+    def __iter__(self) -> Iterator[str]:
+        for key in self._all_keys():
+            self._record(key)
+            yield key
+
+    def __len__(self) -> int:
+        return len(self._values) + len(self._unsampled)
 
     def __contains__(self, key: object) -> bool:
+        self._record(key)
         if key in self._unsampled:
             raise KeyError(key)
-        return super().__contains__(key)
+        return key in self._values
 
-    def get(self, key: Any, default: Any = None) -> Any:
+    def get(self, key: str, default: Any = None) -> Any:
+        self._record(key)
         if key in self._unsampled:
             raise KeyError(key)
-        return super().get(key, default)
+        return self._values.get(key, default)
+
+    def setdefault(self, key: str, default: Any = None) -> Any:
+        self._record(key)
+        if key in self._unsampled:
+            raise KeyError(key)
+        return self._values.get(key, default)
+
+    def copy(self) -> dict[str, Any]:
+        for key in self._all_keys():
+            self._record(key)
+        unsampled = self._unsampled_in_order()
+        if unsampled:
+            raise KeyError(unsampled[0])
+        return dict(self._values)
+
+    def first_unsafe_read(self) -> Any | None:
+        for key in self._reads:
+            if key in self._unsampled or key not in self._values:
+                return key
+        return None
+
+
+def _guard_read_message(key: Any, unsampled: frozenset[str]) -> str:
+    if key in SYSTEM_OUTPUTS:
+        return (
+            f"C3 not verified: guard reads {key!r}, which changes from tick to tick "
+            "and is not part of the finite state sample"
+        )
+    if key in unsampled:
+        return (
+            f"C3 not verified: guard reads {key!r}, which has no finite domain; "
+            "declare a finite domain for it or use a symbolic rg.V(...) guard"
+        )
+    return f"C3 not verified: guard reads unknown state variable {key!r}"
 
 
 def _unevaluable_guard_message(exc: Exception, unsampled: frozenset[str]) -> str:
     if isinstance(exc, KeyError) and exc.args:
-        key = exc.args[0]
-        if key in SYSTEM_OUTPUTS:
-            return (
-                f"C3 not verified: guard reads {key!r}, which changes from tick to tick "
-                "and is not part of the finite state sample"
-            )
-        if key in unsampled:
-            return (
-                f"C3 not verified: guard reads {key!r}, which has no finite domain; "
-                "declare a finite domain for it or use a symbolic rg.V(...) guard"
-            )
-        return f"C3 not verified: guard reads unknown state variable {key!r}"
+        return _guard_read_message(exc.args[0], unsampled)
     return f"C3 not verified: guard raised {type(exc).__name__}: {exc}"
 
 
