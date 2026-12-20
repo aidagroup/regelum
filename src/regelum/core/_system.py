@@ -493,10 +493,15 @@ class PhasedReactiveSystem:
             not_verified.extend(c2_result.not_verified)
             checks[check_name] = c2_result.status
         phase_occurrences: dict[str, int] = {}
+        used_check_phase_names: set[str] = set()
         for phase in self.phases:
             occurrence = phase_occurrences.get(phase.name, 0) + 1
-            phase_occurrences[phase.name] = occurrence
             check_phase_name = phase.name if occurrence == 1 else f"{phase.name}#{occurrence}"
+            while check_phase_name in used_check_phase_names:
+                occurrence += 1
+                check_phase_name = f"{phase.name}#{occurrence}"
+            phase_occurrences[phase.name] = occurrence
+            used_check_phase_names.add(check_phase_name)
             phase_node_ids = self._phase_node_ids(phase)
             if not phase.transitions:
                 no_transitions = CompileIssue(

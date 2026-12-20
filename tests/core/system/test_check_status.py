@@ -972,6 +972,40 @@ def test_duplicate_phase_names_keep_distinct_check_keys() -> None:
     assert sum(1 for key in report.checks if key.startswith("C1:")) == 2
 
 
+def test_phase_named_like_duplicate_suffix_keeps_collision_free_check_keys() -> None:
+    phases = [
+        rg.Phase(
+            "a",
+            nodes=(Flag(),),
+            transitions=(rg.Goto(rg.terminate),),
+            is_initial=True,
+        ),
+        rg.Phase(
+            "a",
+            nodes=(),
+            transitions=(rg.Goto(rg.terminate),),
+        ),
+        rg.Phase(
+            "a#2",
+            nodes=(),
+            transitions=(rg.Goto(rg.terminate),),
+        ),
+    ]
+    report = rg.PhasedReactiveSystem(phases=phases, strict=False).compile_report
+
+    assert not report.ok
+    assert sorted(key for key in report.checks if key.startswith("C3:")) == [
+        "C3:a",
+        "C3:a#2",
+        "C3:a#2#2",
+    ]
+    assert sorted(key for key in report.checks if key.startswith("C1:")) == [
+        "C1:a",
+        "C1:a#2",
+        "C1:a#2#2",
+    ]
+
+
 def test_compile_error_lists_issues_before_not_verified_entries() -> None:
     phases = [
         rg.Phase(
