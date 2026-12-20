@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from fractions import Fraction
 from itertools import product
-from typing import Annotated, Any, cast, get_args, get_origin, get_type_hints
+from typing import Annotated, Any, cast, get_args, get_origin
 
 import z3
 
@@ -25,7 +25,9 @@ from regelum.core._base import (
     Expr,
     Guard,
     Node,
+    NodeInputs,
     NodeRef,
+    NodeState,
     Phase,
     PhaseRef,
     StateSnapshot,
@@ -36,6 +38,7 @@ from regelum.core._base import (
     VarPort,
     VarSource,
     Z3Context,
+    _class_annotations,
     _class_output_paths,
     _evaluate_guard,
     _gcd_fraction,
@@ -43,6 +46,7 @@ from regelum.core._base import (
     _node_input_path,
     _node_output_path,
     _normalize_output_path,
+    _resolve_annotations,
     _resolve_lazy_source,
     _source_path,
     _z3_variable_for_type,
@@ -1384,50 +1388,157 @@ def _model_snapshot(
     return snapshot
 
 
-def _state_type_hints(node_cls: type[Node]) -> tuple[dict[str, Any], Exception | None]:
-    module = sys.modules[node_cls.__module__]
+def _annotation_resolution_issue(
+    node_cls: type[Node],
+    field: str,
+    annotation: Any,
+    error: Exception,
+) -> CompileIssue:
+    return CompileIssue(
+        location=f"{node_cls.__name__}.{field}",
+        message=(
+            f"type annotation {annotation!r} could not be resolved "
+            f"({type(error).__name__}: {error})"
+        ),
+    )
+
+
+def _namespace_annotation_issues(
+    node_cls: type[Node],
+    namespace_cls: type[NodeInputs] | type[NodeState] | None,
+    globalns: dict[str, Any],
+) -> list[CompileIssue]:
+    if namespace_cls is None:
+        return []
+    _, errors = _resolve_annotations(
+        _class_annotations(namespace_cls),
+        globalns=globalns,
+        localns={node_cls.__name__: node_cls},
+    )
+    return [
+        _annotation_resolution_issue(node_cls, name, annotation, error)
+        for name, annotation, error in errors
+    ]
+
+
+def _method_annotation_issues(
+    node_cls: type[Node],
+    method: Any,
+    method_name: str,
+    globalns: dict[str, Any],
+    localns: dict[str, Any],
+) -> list[CompileIssue]:
     try:
-        hints = get_type_hints(
-            node_cls._output_namespace_cls,
-            globalns=vars(module),
-            localns={node_cls.__name__: node_cls},
-            include_extras=True,
-        )
-    except Exception as exc:
-        return {}, exc
-    return hints, None
+        signature = inspect.signature(method)
+    except (TypeError, ValueError):
+        return []
+    annotations: dict[str, Any] = {}
+    for name, parameter in signature.parameters.items():
+        if name == "self" or parameter.annotation is inspect.Parameter.empty:
+            continue
+        annotations[f"{method_name}.{name}"] = parameter.annotation
+    if signature.return_annotation is not inspect.Signature.empty:
+        annotations[f"{method_name}.return"] = signature.return_annotation
+    _, errors = _resolve_annotations(
+        annotations,
+        globalns=globalns,
+        localns=localns,
+    )
+    return [
+        _annotation_resolution_issue(node_cls, field, annotation, error)
+        for field, annotation, error in errors
+    ]
 
 
-def _type_hint_warnings(nodes: tuple[Node, ...]) -> list[CompileIssue]:
-    """Warn once per node class whose state type hints cannot be resolved."""
-    warnings: list[CompileIssue] = []
+def _update_annotation_localns(node_cls: type[Node]) -> dict[str, Any]:
+    localns: dict[str, Any] = {node_cls.__name__: node_cls}
+    input_namespace_name = node_cls._input_namespace_name
+    input_namespace_cls = node_cls._input_namespace_cls
+    if input_namespace_name is not None and input_namespace_cls is not None:
+        localns[input_namespace_name] = input_namespace_cls
+    state_namespace_name = node_cls._state_namespace_name
+    state_namespace_cls = node_cls._state_namespace_cls
+    if state_namespace_name is not None and state_namespace_cls is not None:
+        localns[state_namespace_name] = state_namespace_cls
+    if state_namespace_cls is not None:
+        localns["State"] = state_namespace_cls
+    return localns
+
+
+def _dstate_annotation_localns(node_cls: type[Node]) -> dict[str, Any]:
+    localns: dict[str, Any] = {node_cls.__name__: node_cls}
+    input_namespace_cls = node_cls._input_namespace_cls
+    if input_namespace_cls is not None:
+        localns["Inputs"] = input_namespace_cls
+        if node_cls._input_namespace_name is not None:
+            localns[node_cls._input_namespace_name] = input_namespace_cls
+    state_namespace_cls = node_cls._state_namespace_cls
+    if state_namespace_cls is not None:
+        localns["State"] = state_namespace_cls
+        if node_cls._state_namespace_name is not None:
+            localns[node_cls._state_namespace_name] = state_namespace_cls
+    return localns
+
+
+def _annotation_resolution_issues(nodes: tuple[Node, ...]) -> list[CompileIssue]:
+    issues: list[CompileIssue] = []
     seen: set[type[Node]] = set()
     for node in nodes:
         node_cls = node.__class__
-        if node_cls in seen or not node_cls._outputs:
+        if node_cls in seen:
             continue
         seen.add(node_cls)
-        _, error = _state_type_hints(node_cls)
-        if error is None:
-            continue
-        warnings.append(
-            CompileIssue(
-                location=f"{node_cls.__name__}.State",
-                message=(
-                    f"type hints could not be resolved ({type(error).__name__}: {error}); "
-                    "its state variables are treated as untyped, so checks that need "
-                    "their types or finite domains are not verified"
-                ),
-            )
+        module = sys.modules.get(node_cls.__module__)
+        globalns = vars(module) if module is not None else {}
+        issues.extend(
+            _namespace_annotation_issues(node_cls, node_cls._input_namespace_cls, globalns)
         )
-    return warnings
+        issues.extend(
+            _namespace_annotation_issues(node_cls, node_cls._output_namespace_cls, globalns)
+        )
+        update = node_cls.__dict__.get("update")
+        if update is not None:
+            issues.extend(
+                _method_annotation_issues(
+                    node_cls,
+                    update,
+                    "update",
+                    globalns,
+                    _update_annotation_localns(node_cls),
+                )
+            )
+        if getattr(node_cls, "_state_vars", None) is not None and hasattr(node_cls, "dstate"):
+            issues.extend(
+                _method_annotation_issues(
+                    node_cls,
+                    node_cls.dstate,
+                    "dstate",
+                    globalns,
+                    _dstate_annotation_localns(node_cls),
+                )
+            )
+    return issues
+
+
+def _state_type_hints(node_cls: type[Node]) -> dict[str, Any]:
+    namespace_cls = node_cls._output_namespace_cls
+    if namespace_cls is None:
+        return {}
+    module = sys.modules.get(node_cls.__module__)
+    globalns = vars(module) if module is not None else {}
+    hints, _ = _resolve_annotations(
+        _class_annotations(namespace_cls),
+        globalns=globalns,
+        localns={node_cls.__name__: node_cls},
+    )
+    return hints
 
 
 def _output_types(nodes: tuple[Node, ...]) -> dict[str, type[Any]]:
     types: dict[str, type[Any]] = {}
     for node in nodes:
         node_cls = node.__class__
-        hints, _ = _state_type_hints(node_cls)
+        hints = _state_type_hints(node_cls)
         for name, output in node_cls._outputs.items():
             annotation = hints.get(name)
             types[_node_output_path(node, output)] = _base_type(annotation)

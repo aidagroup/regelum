@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from fractions import Fraction
@@ -779,6 +779,46 @@ def _collect_update_input_ports(node_cls: type[Node]) -> dict[str, InputPort[Any
     return inputs
 
 
+def _class_annotations(cls: type[Any]) -> dict[str, Any]:
+    annotations: dict[str, Any] = {}
+    for base in reversed(cls.__mro__):
+        annotations.update(base.__dict__.get("__annotations__", {}))
+    return annotations
+
+
+def _resolve_annotation(
+    annotation: Any,
+    *,
+    globalns: dict[str, Any],
+    localns: dict[str, Any],
+) -> Any:
+    if annotation is inspect.Parameter.empty:
+        return annotation
+    holder = type("_AnnotationHolder", (), {"__annotations__": {"value": annotation}})
+    return get_type_hints(
+        holder,
+        globalns=globalns,
+        localns=localns,
+        include_extras=True,
+    )["value"]
+
+
+def _resolve_annotations(
+    annotations: Mapping[str, Any],
+    *,
+    globalns: dict[str, Any],
+    localns: dict[str, Any],
+) -> tuple[dict[str, Any], list[tuple[str, Any, Exception]]]:
+    resolved: dict[str, Any] = {}
+    errors: list[tuple[str, Any, Exception]] = []
+    for name, annotation in annotations.items():
+        try:
+            resolved[name] = _resolve_annotation(annotation, globalns=globalns, localns=localns)
+        except Exception as exc:
+            errors.append((name, annotation, exc))
+    return resolved, errors
+
+
 def _collect_update_state_parameter_names(
     node_cls: type[Node],
     input_namespace_name: str | None,
@@ -800,15 +840,16 @@ def _collect_update_state_parameter_names(
     if state_namespace_name is not None:
         localns[state_namespace_name] = state_cls
     localns["State"] = state_cls
-    try:
-        hints = get_type_hints(
-            update,
-            globalns=vars(module),
-            localns=localns,
-            include_extras=True,
-        )
-    except Exception:
-        hints = getattr(update, "__annotations__", {})
+    raw_annotations = {
+        name: parameter.annotation
+        for name, parameter in signature.parameters.items()
+        if name != "self" and parameter.annotation is not inspect.Parameter.empty
+    }
+    hints, _ = _resolve_annotations(
+        raw_annotations,
+        globalns=vars(module),
+        localns=localns,
+    )
     state_parameters: list[str] = []
     for name, parameter in signature.parameters.items():
         if name == "self":
@@ -839,15 +880,11 @@ def _install_annotated_ports(
     if nested_cls is None:
         return
     module = sys.modules[node_cls.__module__]
-    try:
-        hints = get_type_hints(
-            nested_cls,
-            globalns=vars(module),
-            localns={node_cls.__name__: node_cls},
-            include_extras=True,
-        )
-    except Exception:
-        return
+    hints, _ = _resolve_annotations(
+        _class_annotations(nested_cls),
+        globalns=vars(module),
+        localns={node_cls.__name__: node_cls},
+    )
     for name, annotation in hints.items():
         if hasattr(nested_cls, name):
             continue

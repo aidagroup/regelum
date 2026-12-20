@@ -37,6 +37,7 @@ from regelum.core._base import (
     _resolve_lazy_source,
 )
 from regelum.core._checks import (
+    _annotation_resolution_issues,
     _check_c2star_checks,
     _check_c3_for_phase,
     _check_clock_name_is_reserved,
@@ -61,7 +62,6 @@ from regelum.core._checks import (
     _run_requires_inputs,
     _schedule_warnings,
     _topological_order,
-    _type_hint_warnings,
     compile_nodes,
 )
 
@@ -377,7 +377,7 @@ class PhasedReactiveSystem:
         issues.extend(self._time_base_issues)
         checks["C-time"] = "failed" if self._time_base_issues else "verified"
         issues.extend(_check_clock_name_is_reserved(self.nodes))
-        warnings.extend(_type_hint_warnings(self.nodes))
+        issues.extend(_annotation_resolution_issues(self.nodes))
         phase_kind_issues = _check_phase_kinds(self.phases)
         issues.extend(phase_kind_issues)
         if len(self._continuous_phase_names) > 1:

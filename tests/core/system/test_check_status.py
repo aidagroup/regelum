@@ -282,7 +282,7 @@ def test_c3_is_not_verified_when_transition_structure_has_warnings() -> None:
     assert "C3 not verified: transition structure has warnings" in _messages(report)[0]
 
 
-def test_unresolvable_type_hints_warn_and_leave_dependent_checks_not_verified() -> None:
+def test_unresolvable_state_type_hint_is_a_consistency_issue() -> None:
     class Unresolved(rg.Node):
         class State(rg.NodeState):
             count: int = rg.var(init=0)
@@ -296,19 +296,132 @@ def test_unresolvable_type_hints_warn_and_leave_dependent_checks_not_verified() 
         ),
     )
 
-    assert report.ok
-    assert report.checks["C3:select"] == "not_verified"
-    assert [(w.location, w.message) for w in report.warnings] == [
+    assert not report.ok
+    assert not report.verified
+    assert report.checks["consistency"] == "failed"
+    assert [(issue.location, issue.message) for issue in report.issues] == [
         (
-            "Unresolved.State",
-            "type hints could not be resolved (NameError: name 'UndefinedType' is not defined); "
-            "its state variables are treated as untyped, so checks that need their types or "
-            "finite domains are not verified",
+            "Unresolved.broken",
+            "type annotation 'UndefinedType' could not be resolved "
+            "(NameError: name 'UndefinedType' is not defined)",
         )
     ]
-    assert _messages(report) == [
-        "select: C3 not verified: symbolic encoding failed: State variable "
-        "'Unresolved.count' has no z3-supported type."
+    assert report.checks["C3:select"] == "verified"
+    with pytest.raises(rg.CompileError):
+        rg.PhasedReactiveSystem(
+            phases=[
+                rg.Phase(
+                    "select",
+                    nodes=(Unresolved(),),
+                    transitions=(rg.Goto(rg.terminate),),
+                    is_initial=True,
+                )
+            ]
+        )
+
+
+def test_unresolvable_annotation_only_state_field_is_reported_per_field() -> None:
+    class Mixed(rg.Node):
+        class State(rg.NodeState):
+            flag: bool
+            other: "Undefined"  # noqa: F821  # ty: ignore[unresolved-reference]
+
+        def update(self) -> State:
+            return self.State(flag=True)
+
+    report = _inspect(Mixed(), transitions=(rg.Goto(rg.terminate),))
+
+    assert set(Mixed._outputs) == {"flag"}
+    assert report.checks["consistency"] == "failed"
+    assert [(issue.location, issue.message) for issue in report.issues] == [
+        (
+            "Mixed.other",
+            "type annotation 'Undefined' could not be resolved "
+            "(NameError: name 'Undefined' is not defined)",
+        )
+    ]
+
+
+def test_unresolvable_inputs_annotation_is_reported() -> None:
+    class BrokenInput(rg.Node):
+        class Inputs(rg.NodeInputs):
+            value: "UndefinedInput"  # noqa: F821  # ty: ignore[unresolved-reference]
+
+        class State(rg.NodeState):
+            seen: int = rg.var(init=0)
+
+        def update(self, inputs: Inputs) -> State:
+            return self.State(seen=0)
+
+    report = _inspect(BrokenInput(), transitions=(rg.Goto(rg.terminate),))
+
+    assert report.checks["consistency"] == "failed"
+    assert [(issue.location, issue.message) for issue in report.issues] == [
+        (
+            "BrokenInput.value",
+            "type annotation 'UndefinedInput' could not be resolved "
+            "(NameError: name 'UndefinedInput' is not defined)",
+        )
+    ]
+
+
+def test_unresolvable_update_parameter_annotation_is_reported() -> None:
+    class BrokenUpdate(rg.Node):
+        class State(rg.NodeState):
+            seen: int = rg.var(init=0)
+
+        def update(
+            self,
+            value: "UndefinedValue" = 1,  # noqa: F821  # ty: ignore[unresolved-reference]
+        ) -> State:
+            return self.State(seen=0)
+
+    report = _inspect(BrokenUpdate(), transitions=(rg.Goto(rg.terminate),))
+
+    assert report.checks["consistency"] == "failed"
+    assert [(issue.location, issue.message) for issue in report.issues] == [
+        (
+            "BrokenUpdate.update.value",
+            "type annotation 'UndefinedValue' could not be resolved "
+            "(NameError: name 'UndefinedValue' is not defined)",
+        )
+    ]
+
+
+def test_unresolvable_dstate_annotation_is_reported() -> None:
+    class BrokenODE(rg.ODENode):
+        class State(rg.NodeState):
+            x: float = rg.var(init=0.0)
+
+        def dstate(  # ty: ignore[invalid-method-override]
+            self,
+            inputs: "UndefinedInputs",  # noqa: F821  # ty: ignore[unresolved-reference]
+            state: State,
+        ) -> State:
+            return self.State(x=0.0)
+
+    ode = rg.ODESystem(nodes=(BrokenODE(),), dt="0.1")
+    phases = [
+        rg.Phase(
+            "plant",
+            nodes=(ode,),
+            transitions=(rg.Goto(rg.terminate),),
+            is_initial=True,
+        )
+    ]
+    report = rg.PhasedReactiveSystem(phases=phases, strict=False).compile_report
+
+    assert report.checks["consistency"] == "failed"
+    assert [
+        (issue.location, issue.message)
+        for issue in report.issues
+        if "type annotation" in issue.message
+    ] == [
+        (
+            "BrokenODE.dstate.inputs",
+            "type annotation 'UndefinedInputs' could not be resolved "
+            "(NameError: name 'UndefinedInputs' is not defined)",
+        )
     ]
 
 
