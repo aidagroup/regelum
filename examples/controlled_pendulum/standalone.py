@@ -139,20 +139,19 @@ def plot(
     plt.close(fig)
 
 
-def run(
+def build_system(
     theta0: float = math.pi,
     omega0: float = 0.0,
     kp: float = 14.0,
     kd: float = 4.0,
-    steps: int = 700,
-) -> list[tuple[float, float, float, float]]:
+) -> rg.PhasedReactiveSystem:
     pendulum = PendulumODE(theta0=theta0, omega0=omega0)
     plant = rg.ODESystem(nodes=(pendulum,), dt="0.01")
     observer = Observer()
     controller = Controller(kp=kp, kd=kd)
     logger = Logger()
 
-    system = rg.PhasedReactiveSystem(
+    return rg.PhasedReactiveSystem(
         phases=[
             rg.Phase(
                 "observe_and_control",
@@ -167,6 +166,16 @@ def run(
             ),
         ],
     )
+
+
+def run(
+    theta0: float = math.pi,
+    omega0: float = 0.0,
+    kp: float = 14.0,
+    kd: float = 4.0,
+    steps: int = 700,
+) -> list[tuple[float, float, float, float]]:
+    system = build_system(theta0=theta0, omega0=omega0, kp=kp, kd=kd)
     system.run(steps)
     return cast(list[tuple[float, float, float, float]], system.read(Logger.State.samples))
 

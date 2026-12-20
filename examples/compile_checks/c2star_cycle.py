@@ -63,16 +63,17 @@ def main() -> None:
         dead = build_dead_cycle_system()
     except rg.CompileError as exc:
         print("dead cycle: compile=False")
-        for issue in exc.report.issues:
+        for issue in (*exc.report.issues, *exc.report.not_verified):
             print(f"{issue.location}: {issue.message}")
     else:
-        print(f"dead cycle: compile={dead.compile_report.ok}")
+        report = dead.compile_report
+        print(f"dead cycle: compile={report.ok}, verified={report.verified}")
 
     try:
         build_live_cycle_system()
     except rg.CompileError as exc:
         print("live cycle: compile=False")
-        for issue in exc.report.issues:
+        for issue in (*exc.report.issues, *exc.report.not_verified):
             print(f"{issue.location}: {issue.message}")
         return
     print("live cycle: compile=True")

@@ -30,9 +30,11 @@ and [symbolic phase guards](../../docs/concepts/phases.md#branch-chains).
 
 ## What It Displays
 
-Each script prints either `compile ok = True` for the accepted system or the
-specific compile diagnostic for the rejected system. The diagnostics name the
-phase and the violated structural condition.
+Each script prints the compile status for the accepted system, including
+`compile ok` and `verified` (and `report.summary()` where a full report is
+useful), or the specific compile diagnostic for the rejected system. Diagnostics
+name the phase and the violated structural condition; uncertified C2* cycles
+print their `not_verified` reason.
 
 Run one script:
 

@@ -76,7 +76,7 @@ def main() -> None:
     print("=== bounded loop, max_steps=8, threshold=3 ===")
     system = build_system(max_steps=8, threshold=3)
     report = system.compile_report
-    print(f"compile ok = {report.ok}, issues = {len(report.issues)}")
+    print(f"compile ok = {report.ok}, verified = {report.verified}, issues = {len(report.issues)}")
 
     records = system.step()
     trace = " -> ".join(record.phase for record in records)
@@ -88,7 +88,7 @@ def main() -> None:
     print()
     print("=== bounded loop, max_steps=4, threshold=999 (cap dominates) ===")
     system = build_system(max_steps=4, threshold=999)
-    print(f"compile ok = {system.compile_report.ok}")
+    print(f"compile ok = {system.compile_report.ok}, verified = {system.compile_report.verified}")
     records = system.step()
     trace = " -> ".join(record.phase for record in records)
     print(f"trace      = {trace} -> stop")

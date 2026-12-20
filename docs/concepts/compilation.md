@@ -398,6 +398,7 @@ print(system.compile_report.format())
 
 ```text
 ok = True
+verified = True
 issues = ()
 warnings = ()
 not_verified = ()
@@ -485,6 +486,7 @@ print(system.compile_report.format())
 
 ```text
 ok = True
+verified = True
 issues = ()
 warnings = ()
 not_verified = ()
@@ -580,7 +582,7 @@ system:
     ```
 
 ```text
-compile ok = True
+compile ok = True, verified = True
 C2* status = pass
 cycle phi0 -> phi1 -> phi0 is dead after one traversal
 ```

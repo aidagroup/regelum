@@ -69,7 +69,8 @@ def main() -> None:
         print(f"{issue.location}: {issue.message}")
 
     system = build_c2star_system()
-    print(f"compile ok = {system.compile_report.ok}")
+    report = system.compile_report
+    print(f"compile ok = {report.ok}, verified = {report.verified}")
     print("C2* status = pass")
 
 

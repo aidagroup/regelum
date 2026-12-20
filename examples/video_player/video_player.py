@@ -195,7 +195,8 @@ def build_system() -> rg.PhasedReactiveSystem:
 
 def main() -> None:
     system = build_system()
-    print(f"compile_ok = {system.compile_report.ok}")
+    report = system.compile_report
+    print(f"compile_ok = {report.ok}, verified = {report.verified}")
     print(
         "phase schedules: "
         + " | ".join(

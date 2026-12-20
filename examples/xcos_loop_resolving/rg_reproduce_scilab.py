@@ -53,6 +53,24 @@ class Trash(rg.Node):
         return self.State(last=value, samples=samples + [value])
 
 
+def build_system() -> rg.PhasedReactiveSystem:
+    return rg.PhasedReactiveSystem(
+        phases=[
+            rg.Phase(
+                "sum",
+                nodes=(Constant(), Sum()),
+                transitions=(rg.Goto("gain"),),
+                is_initial=True,
+            ),
+            rg.Phase(
+                "gain",
+                nodes=(Gain(), Trash()),
+                transitions=(rg.Goto(rg.terminate),),
+            ),
+        ],
+    )
+
+
 def main() -> None:
     print("=== literal diagram ===")
     try:
@@ -71,22 +89,9 @@ def main() -> None:
             print(f"{issue.location}: {issue.message}")
 
     print("\n=== phase-scheduled feedback ===")
-    system = rg.PhasedReactiveSystem(
-        phases=[
-            rg.Phase(
-                "sum",
-                nodes=(Constant(), Sum()),
-                transitions=(rg.Goto("gain"),),
-                is_initial=True,
-            ),
-            rg.Phase(
-                "gain",
-                nodes=(Gain(), Trash()),
-                transitions=(rg.Goto(rg.terminate),),
-            ),
-        ],
-    )
-    print(f"compile ok = {system.compile_report.ok}")
+    system = build_system()
+    report = system.compile_report
+    print(f"compile ok = {report.ok}, verified = {report.verified}")
     for tick in range(1, 6):
         system.step()
         s = system.snapshot()

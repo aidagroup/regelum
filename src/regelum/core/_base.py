@@ -1081,6 +1081,7 @@ class CompileReport:
     def format(self) -> str:
         lines = [
             f"ok = {self.ok}",
+            f"verified = {self.verified}",
             f"issues = {_format_issue_list(self.issues)}",
             f"warnings = {_format_issue_list(self.warnings)}",
             f"not_verified = {_format_issue_list(self.not_verified)}",

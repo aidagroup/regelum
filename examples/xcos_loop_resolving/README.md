@@ -28,7 +28,7 @@ and [phase declarations](../../docs/concepts/phases.md).
 ## What It Displays
 
 The script first prints the C1 diagnostic for the literal loop. It then prints
-`compile ok = True` for the phase-scheduled model and five ticks of `sum`,
+`compile ok = True, verified = True` for the phase-scheduled model and five ticks of `sum`,
 `gain`, and `trash` values.
 
 Run it:
