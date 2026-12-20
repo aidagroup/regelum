@@ -308,9 +308,11 @@ compilation refuses the system. See
 
 Two phases with two different state variables:
 
-- `phi0` runs `X`, which writes `X.x` (`x = x & random_bit` in the body; under
-  the compile-time abstraction `x` may become any Boolean).
-- `phi1` runs `Y`, which writes `Y.y` in the same way.
+- `phi0` runs `X`, which sets `X.x` to a seeded Bernoulli draw with probability
+  `p_x` (default 0.5); under the compile-time abstraction `x` may become any
+  Boolean.
+- `phi1` runs `Y`, which sets `Y.y` to a seeded Bernoulli draw with probability
+  `p_y` (default 0.5) and a seed derived from `seed + 1`.
 
 The guards use both variables:
 

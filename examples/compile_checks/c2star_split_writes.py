@@ -1,24 +1,46 @@
 from __future__ import annotations
 
-# ruff: noqa: I001
-import regelum as rg
 import random
+
+import regelum as rg
 
 
 class X(rg.Node):
     class State(rg.NodeState):
         x: bool = rg.var(init=False)
 
-    def update(self, x: bool = rg.src(lambda: X.State.x)) -> State:
-        return self.State(x=x & bool(random.getrandbits(1)))
+    def __init__(
+        self,
+        p: float = 0.5,
+        seed: int | None = 0,
+        *,
+        name: str | None = None,
+    ) -> None:
+        super().__init__(name=name)
+        self.p = p
+        self._rng = random.Random(seed)
+
+    def update(self) -> State:
+        return self.State(x=self._rng.random() < self.p)
 
 
 class Y(rg.Node):
     class State(rg.NodeState):
         y: bool = rg.var(init=False)
 
-    def update(self, y: bool = rg.src(lambda: Y.State.y)) -> State:
-        return self.State(y=y & bool(random.getrandbits(1)))
+    def __init__(
+        self,
+        p: float = 0.5,
+        seed: int | None = 0,
+        *,
+        name: str | None = None,
+    ) -> None:
+        super().__init__(name=name)
+        self.p = p
+        self._rng = random.Random(seed)
+
+    def update(self) -> State:
+        return self.State(y=self._rng.random() < self.p)
 
 
 def build_system(
@@ -26,12 +48,12 @@ def build_system(
     p_y: float = 0.5,
     seed: int | None = 0,
 ) -> rg.PhasedReactiveSystem:
-    del p_x, p_y, seed
+    seed_y = None if seed is None else seed + 1
     return rg.PhasedReactiveSystem(
         phases=[
             rg.Phase(
                 "phi0",
-                nodes=(X(),),
+                nodes=(X(p=p_x, seed=seed),),
                 transitions=(
                     rg.If(~rg.V(X.State.x) & ~rg.V(Y.State.y), "phi1"),
                     rg.Else(rg.terminate),
@@ -40,7 +62,7 @@ def build_system(
             ),
             rg.Phase(
                 "phi1",
-                nodes=(Y(),),
+                nodes=(Y(p=p_y, seed=seed_y),),
                 transitions=(
                     rg.If(~rg.V(X.State.x) & rg.V(Y.State.y), "phi0"),
                     rg.Else(rg.terminate),
