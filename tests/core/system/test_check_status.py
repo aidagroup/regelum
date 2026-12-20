@@ -282,6 +282,36 @@ def test_c3_is_not_verified_when_transition_structure_has_warnings() -> None:
     assert "C3 not verified: transition structure has warnings" in _messages(report)[0]
 
 
+def test_unresolvable_type_hints_warn_and_leave_dependent_checks_not_verified() -> None:
+    class Unresolved(rg.Node):
+        class State(rg.NodeState):
+            count: int = rg.var(init=0)
+            broken: "UndefinedType" = rg.var(init=0)  # noqa: F821  # ty: ignore[unresolved-reference]
+
+    report = _inspect(
+        Unresolved(),
+        transitions=(
+            rg.If(rg.V(Unresolved.State.count) > 0, rg.terminate, name="positive"),
+            rg.Else(rg.terminate, name="otherwise"),
+        ),
+    )
+
+    assert report.ok
+    assert report.checks["C3:select"] == "not_verified"
+    assert [(w.location, w.message) for w in report.warnings] == [
+        (
+            "Unresolved.State",
+            "type hints could not be resolved (NameError: name 'UndefinedType' is not defined); "
+            "its state variables are treated as untyped, so checks that need their types or "
+            "finite domains are not verified",
+        )
+    ]
+    assert _messages(report) == [
+        "select: C3 not verified: symbolic encoding failed: State variable "
+        "'Unresolved.count' has no z3-supported type."
+    ]
+
+
 # --- C2* and the continuous-phase contract --------------------------------------------------
 
 

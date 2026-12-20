@@ -1384,20 +1384,50 @@ def _model_snapshot(
     return snapshot
 
 
+def _state_type_hints(node_cls: type[Node]) -> tuple[dict[str, Any], Exception | None]:
+    module = sys.modules[node_cls.__module__]
+    try:
+        hints = get_type_hints(
+            node_cls._output_namespace_cls,
+            globalns=vars(module),
+            localns={node_cls.__name__: node_cls},
+            include_extras=True,
+        )
+    except Exception as exc:
+        return {}, exc
+    return hints, None
+
+
+def _type_hint_warnings(nodes: tuple[Node, ...]) -> list[CompileIssue]:
+    """Warn once per node class whose state type hints cannot be resolved."""
+    warnings: list[CompileIssue] = []
+    seen: set[type[Node]] = set()
+    for node in nodes:
+        node_cls = node.__class__
+        if node_cls in seen or not node_cls._outputs:
+            continue
+        seen.add(node_cls)
+        _, error = _state_type_hints(node_cls)
+        if error is None:
+            continue
+        warnings.append(
+            CompileIssue(
+                location=f"{node_cls.__name__}.State",
+                message=(
+                    f"type hints could not be resolved ({type(error).__name__}: {error}); "
+                    "its state variables are treated as untyped, so checks that need "
+                    "their types or finite domains are not verified"
+                ),
+            )
+        )
+    return warnings
+
+
 def _output_types(nodes: tuple[Node, ...]) -> dict[str, type[Any]]:
     types: dict[str, type[Any]] = {}
     for node in nodes:
         node_cls = node.__class__
-        module = sys.modules[node_cls.__module__]
-        try:
-            hints = get_type_hints(
-                node_cls._output_namespace_cls,
-                globalns=vars(module),
-                localns={node_cls.__name__: node_cls},
-                include_extras=True,
-            )
-        except Exception:
-            hints = {}
+        hints, _ = _state_type_hints(node_cls)
         for name, output in node_cls._outputs.items():
             annotation = hints.get(name)
             types[_node_output_path(node, output)] = _base_type(annotation)
