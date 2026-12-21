@@ -11,9 +11,17 @@
   `examples/utils/figstyle.py`.
 - Examples take their options through `tyro` dataclasses; `tyro` and `pillow`
   are in the new `examples` dependency group.
-- Every concrete example writes a light and a dark GIF, shown at the top of its
-  documentation page; pages follow one story (what and why, sources,
-  structure, steps, result).
+- Every example writes a light and a dark GIF, shown at the top of its
+  documentation page, the language examples (`instance_connect`,
+  `xcos_loop_resolving`, `compile_checks`) included; pages follow one story
+  (what and why, sources, structure, steps, result), and every Result section
+  states what was run.
+- `xcos_loop_resolving`: the option `--ticks` is now `--steps`, as in the other
+  examples.
+- `two_inverter_static_droop`: the three-phase and PI helper math moved to
+  `three_phase.py`; the run prints the droop frequency of every load segment.
+- `examples/robots`: the angle and bound helpers shared by the robot modules are
+  in `geometry.py`.
 - `examples/rl`: shared modules under `examples/rl/common/`; TD3, SAC and PPO
   are node listings plus `build_system`.
 - Compile-check examples print outcomes from `system.compile_report` instead of
