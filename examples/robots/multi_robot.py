@@ -8,9 +8,10 @@ the guards switch the whole fleet between the ``nominal`` controllers and the
 
 Steps (the sections of this file and of the documentation page):
 
-1. Plant                   - RobotODE: one kinematic unicycle per robot.
-2. Supervisor and controllers - SafetyMonitor, branch controllers, FleetActuator.
-3. Scenario                - step, bounds, gains, distances, angle and ring.
+1. Plant                   - DT, command bounds, RobotODE: one kinematic unicycle per robot.
+2. Supervisor and controllers - CONTROL_DT, gains, safety thresholds, roundabout
+                               angle, SafetyMonitor, branch controllers, FleetActuator.
+3. Scenario                - start ring, goals, default fleet size and run length.
 4. Logging                 - Logger: one sample per tick.
 """
 
@@ -36,6 +37,11 @@ Pose = tuple[float, float, float]
 # ---------------------------------------------------------------------------
 # 1. Plant
 # ---------------------------------------------------------------------------
+DT = "0.02"  # s, integration step of the plant
+V_MAX = 1.0  # m/s, speed command bound
+OMEGA_MAX = 3.0  # rad/s, turn-rate command bound
+
+
 def _wrap(angle: float) -> float:
     """Wrap an angle into ``(-pi, pi]``."""
     return math.atan2(math.sin(angle), math.cos(angle))
@@ -73,6 +79,17 @@ class RobotODE(rg.ODENode):
 # ---------------------------------------------------------------------------
 # 2. Supervisor and controllers
 # ---------------------------------------------------------------------------
+CONTROL_DT = "0.02"  # s, step of every discrete node
+GAIN_DISTANCE = 1.0  # 1/s, distance gain of the steering law
+GAIN_BEARING = 3.0  # 1/s, bearing gain of the steering law
+SAFETY_DISTANCE = 0.6  # m, minimum separation in the push weight
+TRIGGER_DISTANCE = 1.8  # m, conflict rises below this distance
+RELEASE_DISTANCE = 2.2  # m, conflict clears at this distance
+INFLUENCE_DISTANCE = 2.2  # m, pairs closer than this contribute a push
+AVOID_GAIN = 1.6  # dimensionless, weight of the avoidance push
+ROUNDABOUT_ANGLE = math.radians(60.0)  # rad, rotation of the push to the right
+
+
 def _saturate(value: float, limit: float) -> float:
     return max(-limit, min(limit, value))
 
@@ -215,18 +232,6 @@ def _make_fleet_actuator(n_robots: int, actuator_inputs: dict[str, Any]) -> type
 # ---------------------------------------------------------------------------
 # 3. Scenario
 # ---------------------------------------------------------------------------
-DT = "0.02"  # s, integration step of the plant
-CONTROL_DT = "0.02"  # s, step of every discrete node
-V_MAX = 1.0  # m/s, speed command bound
-OMEGA_MAX = 3.0  # rad/s, turn-rate command bound
-GAIN_DISTANCE = 1.0  # 1/s, distance gain of the steering law
-GAIN_BEARING = 3.0  # 1/s, bearing gain of the steering law
-SAFETY_DISTANCE = 0.6  # m, minimum separation in the push weight
-TRIGGER_DISTANCE = 1.8  # m, conflict rises below this distance
-RELEASE_DISTANCE = 2.2  # m, conflict clears at this distance
-INFLUENCE_DISTANCE = 2.2  # m, pairs closer than this contribute a push
-AVOID_GAIN = 1.6  # dimensionless, weight of the avoidance push
-ROUNDABOUT_ANGLE = math.radians(60.0)  # rad, rotation of the push to the right
 RING_RADIUS = 3.0  # m, base radius of the start ring
 DEFAULT_ROBOTS = 3  # robots in the default run
 DEFAULT_STEPS = 700  # ticks of the default run
@@ -310,6 +315,7 @@ def build_system(
     initial: tuple[Pose, ...] | None = None,
 ) -> rg.PhasedReactiveSystem:
     """Wire the nodes into phases and compile the position swap for ``n_robots`` robots."""
+    # 3. Scenario: start ring, heading toward the centre and opposite goals.
     if n_robots < 2:
         raise ValueError("n_robots must be at least 2")
     poses = initial if initial is not None else initial_poses(n_robots)
@@ -350,7 +356,6 @@ def build_system(
     actuator_cls = _make_fleet_actuator(n_robots, actuator_inputs)
     actuator = actuator_cls(name="FleetActuator", dt=CONTROL_DT)
 
-    # 3. Scenario: the ring, goals and constants are those of section 3.
     # 4. Logging
     logger_inputs: dict[str, Any] = {
         "tick": rg.src(rg.Clock.tick),
@@ -431,6 +436,32 @@ def scaling_table(
     return rows
 
 
+def print_result(
+    samples: list[LoggerSample],
+    baseline: list[LoggerSample],
+    n_robots: int,
+    output_dir: Path,
+) -> None:
+    """Print the swap outcome and the compile-time scaling table."""
+    goals = goal_positions(initial_poses(n_robots))
+    conflict_times = [sample[1] for sample in samples if sample[2]]
+    print()
+    print(f"n_robots = {n_robots}, steps = {len(samples)}, dt = {DT} s")
+    print(f"avoid ticks = {len(conflict_times)}")
+    if conflict_times:
+        print(f"avoid branch from t = {conflict_times[0]:.2f} s to t = {conflict_times[-1]:.2f} s")
+    print(f"safety distance = {SAFETY_DISTANCE:.3f} m")
+    print(f"smallest distance with avoidance = {min(sample[3] for sample in samples):.6f} m")
+    print(f"smallest distance without avoidance = {min(sample[3] for sample in baseline):.6f} m")
+    print(f"largest final goal distance = {max(goal_distances(samples[-1], goals)):.6f} m")
+    print()
+    print("scaling with the number of robots:")
+    print("n_robots | nodes | continuous_states | verified_checks | compile_time_s")
+    for count, nodes, continuous, checks, elapsed in scaling_table():
+        print(f"{count:8d} | {nodes:5d} | {continuous:17d} | {checks:15d} | {elapsed:14.4f}")
+    print(f"figure = {output_dir / 'multi_robot.svg'}")
+
+
 @dataclass(frozen=True)
 class Options:
     """Run the multi-robot position swap example."""
@@ -452,24 +483,7 @@ def main() -> None:
     samples = run(n_robots, avoidance_enabled=True, steps=options.steps)
     baseline = run(n_robots, avoidance_enabled=False, steps=options.steps)
     figures.save_multi_robot(system, samples, baseline, options.output_dir, n_robots=n_robots)
-
-    goals = goal_positions(initial_poses(n_robots))
-    conflict_times = [sample[1] for sample in samples if sample[2]]
-    print()
-    print(f"n_robots = {n_robots}, steps = {len(samples)}, dt = {DT} s")
-    print(f"avoid ticks = {len(conflict_times)}")
-    if conflict_times:
-        print(f"avoid branch from t = {conflict_times[0]:.2f} s to t = {conflict_times[-1]:.2f} s")
-    print(f"safety distance = {SAFETY_DISTANCE:.3f} m")
-    print(f"smallest distance with avoidance = {min(sample[3] for sample in samples):.6f} m")
-    print(f"smallest distance without avoidance = {min(sample[3] for sample in baseline):.6f} m")
-    print(f"largest final goal distance = {max(goal_distances(samples[-1], goals)):.6f} m")
-    print()
-    print("scaling with the number of robots:")
-    print("n_robots | nodes | continuous_states | verified_checks | compile_time_s")
-    for count, nodes, continuous, checks, elapsed in scaling_table():
-        print(f"{count:8d} | {nodes:5d} | {continuous:17d} | {checks:15d} | {elapsed:14.4f}")
-    print(f"figure = {options.output_dir / 'multi_robot.svg'}")
+    print_result(samples, baseline, n_robots, options.output_dir)
 
 
 if __name__ == "__main__":

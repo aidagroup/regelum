@@ -47,11 +47,11 @@ Each robot \(i\) is a kinematic unicycle with pose \((x_i, y_i, \theta_i)\) and 
 \qquad |v_i| \le 1.0\ \mathrm{m/s}, \quad |\omega_i| \le 3.0\ \mathrm{rad/s}.
 \]
 
-`RobotODE` is instantiated once per robot and reads row `index` of `FleetActuator.State.commands`. All robots share `rg.ODESystem(nodes=tuple(robots), dt="0.02", backend="casadi", method="cvodes")`.
+`RobotODE` is instantiated once per robot and reads row `index` of `FleetActuator.State.commands`. All robots share `rg.ODESystem(nodes=tuple(robots), dt=DT, backend="casadi", method="cvodes")` with `DT = "0.02"` s.
 
 ### 2. Supervisor and controllers
 
-With \(\alpha_i = 2\pi i / n_{\text{robots}}\), the start ring has radius \(r_{\text{ring}}(n) = \max(3.0, 1.3 / \sin(\pi/n))\) and robot \(i\) starts at radius \(r_i = r_{\text{ring}}(n) + 0.25((i \bmod 3) - 1)\), angle \(\alpha_i\), heading \(\operatorname{wrap}(\alpha_i + \pi)\) toward the centre. Its goal is the opposite point \((-x_i, -y_i)\).
+All discrete nodes run at `CONTROL_DT = "0.02"` s. The steering bounds are `V_MAX = 1.0` m/s (\(V_{\max}\)) and `OMEGA_MAX = 3.0` rad/s (\(\Omega_{\max}\)), with gains `GAIN_DISTANCE = 1.0` s⁻¹ and `GAIN_BEARING = 3.0` s⁻¹. The safety-monitor parameters are `SAFETY_DISTANCE = 0.6` m, `TRIGGER_DISTANCE = 1.8` m, `RELEASE_DISTANCE = 2.2` m, `INFLUENCE_DISTANCE = 2.2` m, `AVOID_GAIN = 1.6`, and `ROUNDABOUT_ANGLE` of \(60^\circ\) (\(\pi/3\) rad).
 
 `SafetyMonitor` computes the Euclidean distance \(d_{ij} = \|p_i - p_j\|\) for every pair and publishes its minimum as `min_distance`. For each pair closer than `INFLUENCE_DISTANCE`, it builds the weight and unit direction
 
@@ -71,7 +71,7 @@ The steering law maps a direction \(d = (d_x, d_y)\) and a demand to a unicycle 
 \qquad
 v = V_{\max}\,\min(1, \text{demand})\,\max(\cos\beta, 0),
 \qquad
-\omega = \operatorname{sat}_{3}(3.0\,\beta).
+\omega = \operatorname{sat}_{\Omega_{\max}}(\text{GAIN\_BEARING}\,\beta).
 \]
 
 `GoToGoalController` sets \(d = g_i - p_i\) and \(\text{demand} = \text{GAIN\_DISTANCE}\,\|d\| / V_{\max}\). `AvoidanceController` sets
@@ -87,7 +87,15 @@ and steers along `desired` with demand \(\|\text{desired}\|\). `FleetActuator` i
 
 ### 3. Scenario
 
-`DT = "0.02"` s, `CONTROL_DT = "0.02"` s, `V_MAX = 1.0` m/s, `OMEGA_MAX = 3.0` rad/s, `GAIN_DISTANCE = 1.0`, `GAIN_BEARING = 3.0`, `SAFETY_DISTANCE = 0.6` m, `TRIGGER_DISTANCE = 1.8` m, `RELEASE_DISTANCE = 2.2` m, `INFLUENCE_DISTANCE = 2.2` m, `AVOID_GAIN = 1.6`, `ROUNDABOUT_ANGLE = math.radians(60.0)`, `RING_RADIUS = 3.0` m, `DEFAULT_ROBOTS = 3` and `DEFAULT_STEPS = 700`.
+With \(\alpha_i = 2\pi i / n_{\text{robots}}\), the start ring has radius \(r_{\text{ring}}(n) = \max(3.0, 1.3 / \sin(\pi/n))\) (`RING_RADIUS = 3.0` m is the base radius). Robot \(i\) starts at radius \(r_i = r_{\text{ring}}(n) + 0.25((i \bmod 3) - 1)\), angle \(\alpha_i\), heading \(\operatorname{wrap}(\alpha_i + \pi)\) toward the centre, and its goal is the opposite point \((-x_i, -y_i)\), so all straight paths cross near the centre. The default run uses 3 robots (`DEFAULT_ROBOTS`) for 700 ticks (14 s).
+
+| Part | Value |
+| --- | --- |
+| Fleet size | 3 robots by default |
+| Start ring | radius \(r_{\text{ring}}(n) = \max(3.0, 1.3 / \sin(\pi/n))\) m; robot \(i\) at angle \(2\pi i/n\), radius \(r_{\text{ring}}(n) + 0.25((i \bmod 3) - 1)\) m |
+| Start heading | toward the centre, \(\operatorname{wrap}(\alpha_i + \pi)\) rad |
+| Goal | opposite point \((-x_i, -y_i)\) m |
+| Default run | 700 ticks (14 s) |
 
 ### 4. Logging
 
