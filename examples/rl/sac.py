@@ -367,8 +367,8 @@ class Options:
     """Hyperparameters, named as in CleanRL; the default learning_starts is shortened for the smoke run."""
     report_every: int = 10_000
     """Print the running return every this many ticks."""
-    output_dir: Path = Path("docs/assets/examples/rl_sac")
-    """Directory of the figure, the structure graph and the rollout GIF of this run."""
+    output_dir: Path = Path("outputs/rl_sac")
+    """Directory of the smoke-run figure, structure graph and rollout GIF (git-ignored; the page assets come from examples.rl.report)."""
     log: Path | None = None
     """Write the episode records and the rollout to this JSON file."""
 

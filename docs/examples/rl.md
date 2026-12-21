@@ -82,16 +82,18 @@ The [benchmarks page](rl_benchmarks.md) describes the seven problems in detail a
 
 ## Run it
 
-PyTorch and JAX are optional dependency groups of the repository; the Regelum core imports neither. The default run of each algorithm is a short smoke run under three minutes on a CPU; the full commands behind the results are on the algorithm pages.
+PyTorch and JAX are optional dependency groups of the repository; the Regelum core imports neither. The default run of each algorithm is a short smoke run under three minutes on a CPU, and it writes its smoke-run figure, structure graph and rollout GIF to `outputs/rl_td3`, `outputs/rl_td3_jax`, `outputs/rl_sac` or `outputs/rl_ppo` (`outputs/` is git-ignored); the full commands behind the results are on the algorithm pages.
 
 ```bash
-uv run --group torch python -m examples.rl.td3 --output-dir /tmp/rl-out
-uv run --group jax python -m examples.rl.td3_jax --output-dir /tmp/rl-out
-uv run --group torch python -m examples.rl.sac --output-dir /tmp/rl-out
-uv run --group torch python -m examples.rl.ppo --output-dir /tmp/rl-out
+uv run --group torch python -m examples.rl.td3
+uv run --group jax python -m examples.rl.td3_jax
+uv run --group torch python -m examples.rl.sac
+uv run --group torch python -m examples.rl.ppo
 ```
 
-Every module prints the compile status and the phase schedules, the mean episode return while training, the summary and the greedy rollout at the end. `--output-dir DIR` writes `<page>.svg`, `<page>_graph.svg` and `<page>.gif` with their dark twins; `--log FILE.json` saves the episode records and the rollout trajectory. To rebuild all figures and the table from the saved runs:
+Every module prints the compile status and the phase schedules, the mean episode return while training, the summary and the greedy rollout at the end. `--output-dir DIR` redirects `<page>.svg`, `<page>_graph.svg` and `<page>.gif` with their dark twins; `--log FILE.json` saves the episode records and the rollout trajectory.
+
+The page assets under `docs/assets/examples/` are produced only by `examples.rl.report`, which rebuilds all figures, the table and the GIFs from `docs/assets/examples/rl_benchmarks/runs/`. A full-budget command with `--log` (for example `--total-steps 100000 --learning-starts 5000 --seed 1 --log docs/assets/examples/rl_benchmarks/runs/td3_pendulum.json` for TD3; the exact commands are on the algorithm pages) followed by the report regenerates them:
 
 ```bash
 uv run --group torch --group jax python -m examples.rl.report
@@ -103,7 +105,7 @@ uv run --group torch --group jax python -m examples.rl.report
 | `--total-steps` | short (algorithm page) | Number of environment steps (ticks) |
 | `--seed` | `1` | Seed of the plant, the numerical library and the samplers |
 | `--learning-starts` | shortened for the smoke run (TD3, TD3-JAX, SAC) | Tick from which updates run; CleanRL defaults stay in `TD3Config` and `SACConfig` |
-| `--output-dir` | `docs/assets/examples/<page>` | Where the figure, the structure graph and the rollout GIF are written |
+| `--output-dir` | `outputs/rl_td3`, `outputs/rl_td3_jax`, `outputs/rl_sac`, `outputs/rl_ppo` | Where the smoke-run figure, structure graph and rollout GIF are written |
 | `--log` | none | Write the episode records and the rollout trajectory to this JSON file |
 | `--report-every` | `10_000` | Print the running return every this many ticks |
 

@@ -161,7 +161,9 @@ In 300 000 ticks the mean return of the last ten episodes rises from \(-2542.44\
 
 ## Run it
 
-The default run is a short smoke run: 4 096 ticks with the default `num_steps = 2048`, so it performs one full rollout update and passes through the episode reset, then evaluates the greedy policy and writes the figure, structure graph and rollout GIF under `--output-dir` (by default `docs/assets/examples/rl_ppo`).
+The default run is a short smoke run: 4 096 ticks with the default `num_steps = 2048`, so it performs one full rollout update and passes through the episode reset, then evaluates the greedy policy and writes the smoke-run figure, structure graph and rollout GIF to `outputs/rl_ppo` (`outputs/` is git-ignored). These smoke-run pictures do not overwrite the page assets.
+
+The page assets are produced only by `uv run --group torch --group jax python -m examples.rl.report`, which rebuilds them from the saved JSON logs in `docs/assets/examples/rl_benchmarks/runs/`. To regenerate them, rerun the full-budget command of a run with `--log` (the command in the Result section saves to `docs/assets/examples/rl_benchmarks/runs/ppo_omnibot.json`) and then run `examples.rl.report`.
 
 ```bash
 uv run --group torch python -m examples.rl.ppo
@@ -187,7 +189,7 @@ uv run --group torch python -m examples.rl.ppo
 | `--max-grad-norm` | `0.5` | Global gradient-norm clip |
 | `--target-kl` | none | Optional early-exit threshold of the approximate KL |
 | `--report-every` | `10_000` | Ticks between printed running returns |
-| `--output-dir` | `docs/assets/examples/rl_ppo` | Directory of the figure, structure graph and rollout GIF |
+| `--output-dir` | `outputs/rl_ppo` | Directory of the smoke-run figure, structure graph and rollout GIF |
 | `--log` | none | Write the episode records and the rollout trajectory to this JSON file |
 
 ## Source code

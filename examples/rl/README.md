@@ -4,7 +4,10 @@ Reinforcement-learning algorithms written as phased reactive systems: the plant,
 the task, the replay buffer, the networks, the learner steps and the loggers are
 nodes, and the guarded branches between them are phases. One tick is one
 environment step; every algorithm runs a short smoke run by default and saves
-its figure, structure graph and greedy-rollout GIF.
+its figure, structure graph and greedy-rollout GIF to `outputs/rl_<algorithm>`
+(git-ignored). The page assets under `docs/assets/examples/` are rebuilt only by
+`examples.rl.report` from the saved JSON logs in
+`docs/assets/examples/rl_benchmarks/runs/`.
 
 The implementations follow the single-file algorithms of CleanRL and the
 conventions of Stable-Baselines3; the seven control problems are those of the

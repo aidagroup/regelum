@@ -95,14 +95,16 @@ The on-policy system runs about 900 ticks per second, because most ticks carry n
 
 ## Run it
 
-Run one algorithm on one benchmark with `--benchmark NAME`; without flags each algorithm runs a short smoke run that regenerates its page assets (see the algorithm pages for the full option tables).
+Run one algorithm on one benchmark with `--benchmark NAME`. Without flags each algorithm runs a short smoke run that writes its smoke-run figure, structure graph and rollout GIF to `outputs/rl_td3`, `outputs/rl_td3_jax`, `outputs/rl_sac` or `outputs/rl_ppo` (`outputs/` is git-ignored; see the algorithm pages for the full option tables). `--output-dir DIR` redirects the smoke-run outputs.
 
 ```bash
-uv run --group torch python -m examples.rl.td3 --benchmark pendulum --output-dir /tmp/rl-out
-uv run --group jax python -m examples.rl.td3_jax --benchmark pendulum --output-dir /tmp/rl-out
-uv run --group torch python -m examples.rl.sac --benchmark pendulum --output-dir /tmp/rl-out
-uv run --group torch python -m examples.rl.ppo --benchmark omnibot --output-dir /tmp/rl-out
+uv run --group torch python -m examples.rl.td3 --benchmark pendulum
+uv run --group jax python -m examples.rl.td3_jax --benchmark pendulum
+uv run --group torch python -m examples.rl.sac --benchmark pendulum
+uv run --group torch python -m examples.rl.ppo --benchmark omnibot
 ```
+
+The page assets are produced only by `examples.rl.report` from the saved JSON logs in `docs/assets/examples/rl_benchmarks/runs/`; rerun a full-budget command with `--log` (see the algorithm pages) followed by `uv run --group torch --group jax python -m examples.rl.report` to regenerate them.
 
 | Option | Default | Meaning |
 | --- | --- | --- |

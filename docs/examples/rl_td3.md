@@ -184,7 +184,9 @@ The mean return of the last ten episodes rises from \(-6587.15\) to \(-313.31\),
 
 ## Run it
 
-The default run is a short smoke run: it trains for 1 200 ticks with `--learning-starts 200`, passes through every phase including an episode reset, evaluates the greedy policy and writes the figure, structure graph and rollout GIF under `--output-dir` (by default `docs/assets/examples/rl_td3`).
+The default run is a short smoke run: it trains for 1 200 ticks with `--learning-starts 200`, passes through every phase including an episode reset, evaluates the greedy policy and writes the smoke-run figure, structure graph and rollout GIF to `outputs/rl_td3` (`td3_jax` writes its smoke run to `outputs/rl_td3_jax`; `outputs/` is git-ignored). These smoke-run pictures do not overwrite the page assets.
+
+The page assets are produced only by `uv run --group torch --group jax python -m examples.rl.report`, which rebuilds them from the saved JSON logs in `docs/assets/examples/rl_benchmarks/runs/`. To regenerate them, rerun the full-budget command of a run with `--log` (the commands in the Result section save to `docs/assets/examples/rl_benchmarks/runs/`) and then run `examples.rl.report`.
 
 ```bash
 uv run --group torch python -m examples.rl.td3
@@ -207,10 +209,10 @@ uv run --group torch python -m examples.rl.td3
 | `--noise-clip` | `0.5` | Clip of the target-policy noise |
 | `--log-every` | `1000` | Ticks between training-log samples |
 | `--report-every` | `10_000` | Ticks between printed running returns |
-| `--output-dir` | `docs/assets/examples/rl_td3` | Directory of the figure, structure graph and rollout GIF |
+| `--output-dir` | `outputs/rl_td3` (`outputs/rl_td3_jax` for `td3_jax`) | Directory of the smoke-run figure, structure graph and rollout GIF |
 | `--log` | none | Write the episode records and the rollout trajectory to this JSON file |
 
-`td3_jax` takes the same options (with the same defaults and the same `TD3Config` hyperparameters).
+`td3_jax` takes the same options (with the same defaults and the same `TD3Config` hyperparameters), except that its default `--output-dir` is `outputs/rl_td3_jax`.
 
 ## Source code
 

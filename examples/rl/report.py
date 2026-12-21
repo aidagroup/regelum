@@ -101,7 +101,7 @@ def _save_gallery(assets_dir: Path, runs: figures.Runs) -> list[Path]:
         if run is None:
             print(f"no rollout for benchmark: {benchmark}")
             continue
-        label = f"{figures.BENCHMARKS[benchmark]} \u00b7 {run.algorithm}"
+        label = f"{figures.BENCHMARKS[benchmark]} - {run.algorithm}"
         panels.append(render.panel_for(run, label))
     if not panels:
         return []

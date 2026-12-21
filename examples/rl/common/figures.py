@@ -255,6 +255,8 @@ def save_run(
             result.rollout.states,
             benchmark.dt,
             str(output_dir / f"{page}.gif"),
-            label=f"{algorithm} on {BENCHMARKS.get(result.benchmark, result.benchmark)}",
+            label=f"{BENCHMARKS.get(result.benchmark, result.benchmark)} - {algorithm}",
+            total_return=result.rollout.total_return,
+            success=result.rollout.success,
         )
     return written

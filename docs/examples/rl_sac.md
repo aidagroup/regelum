@@ -179,7 +179,9 @@ The updates start at tick 5 000. In 100 000 ticks the mean return of the last te
 
 ## Run it
 
-The default run is a short smoke run: 1 200 ticks with `--learning-starts 200`, passing through every phase including an episode reset, then evaluating the greedy policy and writing the figure, structure graph and rollout GIF under `--output-dir` (by default `docs/assets/examples/rl_sac`).
+The default run is a short smoke run: 1 200 ticks with `--learning-starts 200`, passing through every phase including an episode reset, then evaluating the greedy policy and writing the smoke-run figure, structure graph and rollout GIF to `outputs/rl_sac` (`outputs/` is git-ignored). These smoke-run pictures do not overwrite the page assets.
+
+The page assets are produced only by `uv run --group torch --group jax python -m examples.rl.report`, which rebuilds them from the saved JSON logs in `docs/assets/examples/rl_benchmarks/runs/`. To regenerate them, rerun the full-budget command of a run with `--log` (the command in the Result section saves to `docs/assets/examples/rl_benchmarks/runs/sac_pendulum.json`) and then run `examples.rl.report`.
 
 ```bash
 uv run --group torch python -m examples.rl.sac
@@ -202,7 +204,7 @@ uv run --group torch python -m examples.rl.sac
 | `--autotune`, `--no-autotune` | true | Tune the entropy coefficient toward \(-\dim A\) |
 | `--log-every` | `1000` | Ticks between training-log samples |
 | `--report-every` | `10_000` | Ticks between printed running returns |
-| `--output-dir` | `docs/assets/examples/rl_sac` | Directory of the figure, structure graph and rollout GIF |
+| `--output-dir` | `outputs/rl_sac` | Directory of the smoke-run figure, structure graph and rollout GIF |
 | `--log` | none | Write the episode records and the rollout trajectory to this JSON file |
 
 ## Source code
