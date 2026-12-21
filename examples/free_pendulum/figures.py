@@ -16,12 +16,6 @@ from examples.utils import animation, figstyle
 Sample = tuple[float, float, float, float, float]
 
 
-def trim_yticks(ax: Axes) -> None:
-    """Keep only the y ticks inside the visible y range."""
-    low, high = ax.get_ylim()
-    ax.set_yticks([tick for tick in ax.get_yticks() if low <= tick <= high])
-
-
 def rod_bob(theta: float, *, upright: bool, length: float = 1.0) -> tuple[float, float]:
     """Coordinates of the rod end for an angle ``theta``.
 
@@ -89,10 +83,10 @@ def draw(system: rg.PhasedReactiveSystem, samples: Sequence[Sample]) -> Figure:
     angle_ax, omega_ax = board.plots.subplots(2, 1, sharex=True)
     angle_ax.plot(time, theta, color=th.series[0])
     figstyle.title(angle_ax, "Pendulum angle", unit="radians")
-    trim_yticks(angle_ax)
+    figstyle.trim_yticks(angle_ax)
     omega_ax.plot(time, omega, color=th.series[6])
     figstyle.title(omega_ax, "Angular velocity", unit="radians per second")
-    trim_yticks(omega_ax)
+    figstyle.trim_yticks(omega_ax)
     omega_ax.set_xlabel("time (s)")
     omega_ax.set_xlim(time[0], time[-1])
     return board.fig

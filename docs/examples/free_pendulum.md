@@ -19,7 +19,7 @@ A continuous plant described by an ordinary differential equation is wrapped in 
 ![Phase graph of the free pendulum](../assets/examples/free_pendulum/free_pendulum_graph.svg#only-light)
 ![Phase graph of the free pendulum](../assets/examples/free_pendulum/free_pendulum_graph-dark.svg#only-dark)
 
-Every tick integrates the rod in `plant`, then runs `Observer` and `Logger` in `observe`, and ends. 7 compile checks verified.
+Every tick integrates the rod in `plant`, then runs `Observer` and `Logger` in `observe`, and ends. All 7 compile checks are verified.
 
 | Phase | Nodes | What happens |
 | --- | --- | --- |
@@ -58,6 +58,8 @@ The rod is released from rest at \(\theta_0 = 0.85\) rad from the downward verti
 `Logger` reads `rg.Clock.time`, the plant angle and the three observer ports, and appends one sample `(time, theta, sin_angle, cos_angle, angular_velocity)` to its own `samples` state.
 
 ## Result
+
+What was run: the default 700-tick run (7 s of simulated time), no random seed:
 
 ```bash
 uv run python -m examples.free_pendulum.free_pendulum

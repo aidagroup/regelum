@@ -242,14 +242,7 @@ def main() -> None:
         theta0=options.theta0, omega0=options.omega0, kp=options.kp, kd=options.kd
     )
     console.print_compile_summary(system)
-    samples = run(
-        theta0=options.theta0,
-        omega0=options.omega0,
-        kp=options.kp,
-        kd=options.kd,
-        steps=options.steps,
-        system=system,
-    )
+    samples = run(steps=options.steps, system=system)
     figures.save_all(system, samples, options.output_dir, tau_max=TORQUE_MAX)
     print_result(samples, options.output_dir)
 

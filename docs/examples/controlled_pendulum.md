@@ -19,7 +19,7 @@ A continuous rod plant runs at \(100\) Hz while a discrete controller updates it
 ![Phase graph of the controlled pendulum](../assets/examples/controlled_pendulum/controlled_pendulum_graph.svg#only-light)
 ![Phase graph of the controlled pendulum](../assets/examples/controlled_pendulum/controlled_pendulum_graph-dark.svg#only-dark)
 
-Every tick runs `Observer`, `Controller` and `Logger` in `observe_and_control`, then integrates the rod in `plant`. 7 compile checks verified.
+Every tick runs `Observer`, `Controller` and `Logger` in `observe_and_control`, then integrates the rod in `plant`. All 7 compile checks are verified.
 
 | Phase | Nodes | What happens |
 | --- | --- | --- |
@@ -65,6 +65,8 @@ The rod starts hanging down at \(\theta_0 = \pi\) rad with zero angular velocity
 `Logger` reads `rg.Clock.time`, the plant angle and angular velocity, and the held controller torque, and appends `(time, theta, omega, tau)` every tick.
 
 ## Result
+
+What was run: the default 700-tick run (7 s of simulated time), no random seed:
 
 ```bash
 uv run python -m examples.controlled_pendulum.controlled_pendulum

@@ -13,7 +13,6 @@ import regelum as rg
 from examples.free_pendulum.figures import (
     add_rod_artists,
     style_rod_ax,
-    trim_yticks,
     update_rod,
 )
 from examples.utils import animation, figstyle
@@ -37,10 +36,10 @@ def draw(
     angle_ax, omega_ax, torque_ax = board.plots.subplots(3, 1, sharex=True)
     angle_ax.plot(time, theta, color=th.series[0])
     figstyle.title(angle_ax, "Pendulum angle", unit="radians")
-    trim_yticks(angle_ax)
+    figstyle.trim_yticks(angle_ax)
     omega_ax.plot(time, omega, color=th.series[6])
     figstyle.title(omega_ax, "Angular velocity", unit="radians per second")
-    trim_yticks(omega_ax)
+    figstyle.trim_yticks(omega_ax)
     torque_ax.step(time, tau, where="post", color=th.series[1])
     figstyle.reference_line(torque_ax, tau_max, "torque limit")
     figstyle.reference_line(torque_ax, -tau_max, "torque limit")
