@@ -7,9 +7,10 @@ waypoint. Without compensation the same mission stalls outside waypoint 1.
 
 Steps (the sections of this file and of the documentation page):
 
-1. Plant                   - OmnibotODE: kinematic point plus drift.
-2. Supervisor and controller - ArrivalMonitor, WaypointLedger, DriftObserver, Controller.
-3. Scenario                - step, gains, drift, waypoints and initial position.
+1. Plant                   - DT, OmnibotODE: kinematic point plus drift.
+2. Supervisor and controller - CONTROL_DT, waypoint radius, gains, ArrivalMonitor,
+                               WaypointLedger, DriftObserver, Controller.
+3. Scenario                - initial position, drift, waypoints and default run length.
 4. Logging                 - Logger: one sample per tick.
 """
 
@@ -26,22 +27,24 @@ import regelum as rg
 from examples.robots import figures
 from examples.utils import cli, console
 
-
 # ---------------------------------------------------------------------------
 # 1. Plant
 # ---------------------------------------------------------------------------
+DT = "0.02"  # s, integration step and observer difference step
+
+
 class OmnibotODE(rg.ODENode):
     """Kinematic point driven by the commanded velocity plus a constant drift."""
 
     def __init__(
         self,
-        initial_position: tuple[float, float] | None = None,
-        drift: tuple[float, float] | None = None,
+        initial_position: tuple[float, float],
+        drift: tuple[float, float],
         *,
         name: str | None = None,
     ) -> None:
-        self.initial_position = INITIAL_POSITION if initial_position is None else initial_position
-        self.drift = DRIFT if drift is None else drift
+        self.initial_position = initial_position
+        self.drift = drift
 
     class Inputs(rg.NodeInputs):
         command: np.ndarray = rg.src(lambda: Controller.State.command)
@@ -62,17 +65,24 @@ class OmnibotODE(rg.ODENode):
 # ---------------------------------------------------------------------------
 # 2. Supervisor and controller
 # ---------------------------------------------------------------------------
+CONTROL_DT = "0.02"  # s, step of every discrete node
+GAIN = 1.2  # 1/s, proportional gain toward the active waypoint
+U_MAX = 1.0  # m/s, bound on the command norm
+OBSERVER_GAIN = 0.03  # dimensionless, drift-observer filter gain
+WAYPOINT_RADIUS = 0.15  # m, arrival radius of the active waypoint
+
+
 class ArrivalMonitor(rg.Node):
     """Raises ``arrived`` inside the arrival radius of the active waypoint."""
 
     def __init__(
         self,
-        waypoints: tuple[tuple[float, float], ...] | None = None,
+        waypoints: tuple[tuple[float, float], ...],
         radius: float | None = None,
         *,
         name: str | None = None,
     ) -> None:
-        self.waypoints = WAYPOINTS if waypoints is None else waypoints
+        self.waypoints = waypoints
         self.radius = WAYPOINT_RADIUS if radius is None else radius
 
     class Inputs(rg.NodeInputs):
@@ -98,12 +108,11 @@ class WaypointLedger(rg.Node):
 
     def __init__(
         self,
-        waypoints: tuple[tuple[float, float], ...] | None = None,
+        waypoints: tuple[tuple[float, float], ...],
         *,
         name: str | None = None,
     ) -> None:
-        resolved = WAYPOINTS if waypoints is None else waypoints
-        self.last = len(resolved) - 1
+        self.last = len(waypoints) - 1
 
     class Inputs(rg.NodeInputs):
         time: float = rg.src(rg.Clock.time)
@@ -134,12 +143,12 @@ class DriftObserver(rg.Node):
 
     def __init__(
         self,
-        initial_position: tuple[float, float] | None = None,
+        initial_position: tuple[float, float],
         *,
         enabled: bool = True,
         name: str | None = None,
     ) -> None:
-        self.initial_position = INITIAL_POSITION if initial_position is None else initial_position
+        self.initial_position = initial_position
         self.enabled = enabled
 
     class Inputs(rg.NodeInputs):
@@ -170,11 +179,11 @@ class Controller(rg.Node):
 
     def __init__(
         self,
-        waypoints: tuple[tuple[float, float], ...] | None = None,
+        waypoints: tuple[tuple[float, float], ...],
         *,
         name: str | None = None,
     ) -> None:
-        self.waypoints = WAYPOINTS if waypoints is None else waypoints
+        self.waypoints = waypoints
 
     class Inputs(rg.NodeInputs):
         position: np.ndarray = rg.src(OmnibotODE.State.position)
@@ -196,15 +205,9 @@ class Controller(rg.Node):
 # ---------------------------------------------------------------------------
 # 3. Scenario
 # ---------------------------------------------------------------------------
-DT = "0.02"  # s, integration step and observer difference step
-CONTROL_DT = "0.02"  # s, step of every discrete node
-GAIN = 1.2  # 1/s, proportional gain toward the active waypoint
-U_MAX = 1.0  # m/s, bound on the command norm
 INITIAL_POSITION = (0.0, 0.0)  # m, initial position
 DRIFT = (0.22, -0.16)  # m/s, constant unknown drift vector
-OBSERVER_GAIN = 0.03  # dimensionless, drift-observer filter gain
 WAYPOINTS = ((4.0, 0.6), (5.2, 3.0), (2.2, 3.8), (0.4, 2.2))  # m, in visit order
-WAYPOINT_RADIUS = 0.15  # m, arrival radius of the active waypoint
 DEFAULT_STEPS = 1000  # ticks of the default run
 
 
@@ -257,15 +260,15 @@ def build_system(
     initial_position: tuple[float, float] = INITIAL_POSITION,
 ) -> rg.PhasedReactiveSystem:
     """Build and compile the waypoint mission with or without drift compensation."""
-    # 1. Plant
+    # 3. Scenario: initial position and drift enter the plant here.
     robot = OmnibotODE(initial_position=initial_position, drift=drift)
+    # 1. Plant
     plant = rg.ODESystem(nodes=(robot,), dt=DT, backend="casadi", method="cvodes")
     # 2. Supervisor and controller
     monitor = ArrivalMonitor(waypoints=waypoints, dt=CONTROL_DT)
     observer = DriftObserver(initial_position=initial_position, enabled=compensate, dt=CONTROL_DT)
     ledger = WaypointLedger(waypoints=waypoints, dt=CONTROL_DT)
     controller = Controller(waypoints=waypoints, dt=CONTROL_DT)
-    # 3. Scenario: the drift, waypoints and initial position are section 3.
     # 4. Logging
     logger = Logger(dt=CONTROL_DT)
     # Phases and guards
@@ -308,6 +311,32 @@ def run(
     return samples, arrivals
 
 
+def print_result(
+    compensated: list[LoggerSample],
+    uncompensated: list[LoggerSample],
+    arrivals: list[tuple[int, float]],
+    stalled_arrivals: list[tuple[int, float]],
+    output_dir: Path,
+) -> None:
+    """Print arrivals, final distances, drift estimate and command bound."""
+    final, stalled = compensated[-1], uncompensated[-1]
+    print()
+    print(f"steps = {len(compensated)}, dt = {DT} s")
+    print("waypoint arrival times with compensation:")
+    for index, arrival_time in arrivals:
+        print(f"  waypoint {index + 1}: t = {arrival_time:.2f} s")
+    print(f"waypoints visited with compensation = {len(arrivals)} / {len(WAYPOINTS)}")
+    print(f"waypoints visited without compensation = {len(stalled_arrivals)} / {len(WAYPOINTS)}")
+    print(f"final distance to the last waypoint with compensation = {final[8]:.6f} m")
+    print(f"final distance to waypoint 1 without compensation = {stalled[8]:.6f} m")
+    print(f"final drift estimate = ({final[9]:.4f}, {final[10]:.4f}) m/s, true = {DRIFT}")
+    print(
+        "largest speed command = "
+        f"{max(float(np.hypot(sample[4], sample[5])) for sample in compensated):.3f} m/s"
+    )
+    print(f"figure = {output_dir / 'omnibot.svg'}")
+
+
 @dataclass(frozen=True)
 class Options:
     """Run the omnidirectional robot mission."""
@@ -325,23 +354,7 @@ def main() -> None:
     compensated, arrivals = run(compensate=True, steps=options.steps)
     uncompensated, stalled_arrivals = run(compensate=False, steps=options.steps)
     figures.save_omnibot(system, compensated, uncompensated, options.output_dir)
-
-    final, stalled = compensated[-1], uncompensated[-1]
-    print()
-    print(f"steps = {len(compensated)}, dt = {DT} s")
-    print("waypoint arrival times with compensation:")
-    for index, arrival_time in arrivals:
-        print(f"  waypoint {index + 1}: t = {arrival_time:.2f} s")
-    print(f"waypoints visited with compensation = {len(arrivals)} / {len(WAYPOINTS)}")
-    print(f"waypoints visited without compensation = {len(stalled_arrivals)} / {len(WAYPOINTS)}")
-    print(f"final distance to the last waypoint with compensation = {final[8]:.6f} m")
-    print(f"final distance to waypoint 1 without compensation = {stalled[8]:.6f} m")
-    print(f"final drift estimate = ({final[9]:.4f}, {final[10]:.4f}) m/s, true = {DRIFT}")
-    print(
-        "largest speed command = "
-        f"{max(float(np.hypot(sample[4], sample[5])) for sample in compensated):.3f} m/s"
-    )
-    print(f"figure = {options.output_dir / 'omnibot.svg'}")
+    print_result(compensated, uncompensated, arrivals, stalled_arrivals, options.output_dir)
 
 
 if __name__ == "__main__":

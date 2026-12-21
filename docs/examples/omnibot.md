@@ -41,33 +41,40 @@ Every tick runs `ArrivalMonitor` and `DriftObserver` in `sense`, optionally ente
 `OmnibotODE` is a kinematic point with position \(p = (x, y)\), command \(u = (u_x, u_y)\) and constant drift \(d\):
 
 \[
-\dot{p} = u + d, \qquad \|u\|_2 \le 1.0\ \mathrm{m/s}.
+\dot{p} = u + d.
 \]
 
-It is an `rg.ODENode` inside `rg.ODESystem(nodes=(robot,), dt="0.02", backend="casadi", method="cvodes")` and reads `Controller.State.command`. The initial position is \((0, 0)\) and the drift is \((0.22, -0.16)\) m/s.
+It is an `rg.ODENode` inside `rg.ODESystem(nodes=(robot,), dt=DT, backend="casadi", method="cvodes")` with `DT = "0.02"` s and reads `Controller.State.command`.
 
 ### 2. Supervisor and controller
 
-`ArrivalMonitor` computes the distance \(\|p - w_{k}\|_2\) to the active waypoint \(w_{k}\) and sets `arrived` when the distance is below `WAYPOINT_RADIUS` and the mission is not complete. `WaypointLedger` owns `index`, `complete` and `arrivals`: in `advance_waypoint` it appends `(index, time)`, sets `index = min(index + 1, last)`, and marks the mission complete when the previous index had reached `last`.
+All discrete nodes run at `CONTROL_DT = "0.02"` s. `ArrivalMonitor` computes the distance \(\|p - w_{k}\|_2\) to the active waypoint \(w_{k}\) and sets `arrived` when the distance is below `WAYPOINT_RADIUS = 0.15` m and the mission is not complete. `WaypointLedger` owns `index`, `complete` and `arrivals`: in `advance_waypoint` it appends `(index, time)`, sets `index = min(index + 1, last)`, and marks the mission complete when the previous index had reached `last`.
 
-`DriftObserver` measures the drift over one tick from the displacement and the previous command, then filters it with gain `OBSERVER_GAIN`:
+`DriftObserver` measures the drift over one tick from the displacement and the previous command, then filters it with gain 0.03 (`OBSERVER_GAIN`):
 
 \[
 m_{k} = \frac{p_{k} - p_{k-1}}{\mathrm{DT}}, \qquad
 \hat{d}_{k} = \hat{d}_{k-1} + 0.03\left(m_{k} - u_{k-1} - \hat{d}_{k-1}\right).
 \]
 
-With `compensate=False` the observer publishes a zero estimate. `Controller` computes the saturated proportional law
+With `compensate=False` the observer publishes a zero estimate. `Controller` computes the saturated proportional law with gain 1.2 s⁻¹ (`GAIN`) and bound 1.0 m/s (`U_MAX`):
 
 \[
 u = \operatorname{sat}_{\|u\| \le 1.0}\!\left(1.2\,(w_{k} - p) - \hat{d}\right),
 \]
 
-where the saturation scales the vector to norm `U_MAX` when its norm exceeds `U_MAX`.
+where the saturation scales the vector to norm 1.0 m/s when its norm exceeds the bound.
 
 ### 3. Scenario
 
-`DT = "0.02"` s, `CONTROL_DT = "0.02"` s, `GAIN = 1.2`, `U_MAX = 1.0` m/s, `INITIAL_POSITION = (0.0, 0.0)`, `DRIFT = (0.22, -0.16)` m/s, `OBSERVER_GAIN = 0.03`, `WAYPOINTS = ((4.0, 0.6), (5.2, 3.0), (2.2, 3.8), (0.4, 2.2))` m, `WAYPOINT_RADIUS = 0.15` m and `DEFAULT_STEPS = 1000`.
+The robot starts at the origin \(p = (0, 0)\) m under a constant unknown drift \(d = (0.22, -0.16)\) m/s and must visit four waypoints in order. The default run lasts 1000 ticks (20 s).
+
+| Part | Value |
+| --- | --- |
+| Initial position | `(0.0, 0.0)` m |
+| Constant drift | `(0.22, -0.16)` m/s |
+| Waypoints (in order) | 1: `(4.0, 0.6)` m, 2: `(5.2, 3.0)` m, 3: `(2.2, 3.8)` m, 4: `(0.4, 2.2)` m |
+| Default run | 1000 ticks (20 s) |
 
 ### 4. Logging
 
