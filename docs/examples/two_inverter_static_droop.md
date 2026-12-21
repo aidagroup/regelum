@@ -109,7 +109,20 @@ u = \operatorname{clip}(k_p e + z + u_{ff}, u_{\min}, u_{\max}), \quad
 w \leftarrow (k_p e + z + u_{ff} - u).
 \]
 
-`SlavePLL` normalizes the `Lcl1` capacitor voltage, converts it to \(\alpha\beta\), computes the phase error \(d\phi = v_\beta \cos\theta - v_\alpha \sin\theta\), and updates its frequency estimate with \(f = 10\,d\phi + z + f_{\mathrm{nom}}\), \(z \leftarrow z + 200\,d\phi\,\Delta t\). `SlaveInverseDroop` returns a zero current reference while the RMS voltage is at most 150 V; otherwise it filters \(f - f_{\mathrm{nom}}\) (`tau = 0.04`, gain 1) and \(V_{\mathrm{rms}} - V_{\mathrm{nom}}\) (`tau = 0.01`, gain 1), maps them to active and reactive current references with gains \(40000\) and \(50\), divides by \(V_{\mathrm{rms}}\), clips to \(\pm 30\) A, and emits \(i^\star_{dq0} = (-i_d, i_q, 0)\). `SlaveLcl1IPI` tracks that reference on the `Lcl1` inverter current with a PI loop (\(k_p = 0.005\), \(k_i = 200\)) and produces the slave modulation.
+`SlavePLL` normalizes the `Lcl1` capacitor voltage, converts it to \(\alpha\beta\), computes the phase error \(d\phi = v_\beta \cos\theta - v_\alpha \sin\theta\), and updates its frequency estimate with \(f = 10\,d\phi + z + f_{\mathrm{nom}}\), \(z \leftarrow z + 200\,d\phi\,\Delta t\). `SlaveInverseDroop` returns a zero current reference while the RMS voltage \(V_{\mathrm{rms}} \le 150\) V; otherwise it filters \(f - f_{\mathrm{nom}}\) (`tau = 0.04`, gain 1) and \(V_{\mathrm{rms}} - V_{\mathrm{nom}}\) (`tau = 0.01`, gain 1), and forms
+
+\[
+p_{\mathrm{out}} = 40000\,p_f + (p_f - p_f^{-}), \qquad
+q_{\mathrm{out}} = 50\,q_f + (q_f - q_f^{-}),
+\]
+
+\[
+i_d^\star = -\operatorname{clip}\left(\frac{\sqrt{2}}{3}\frac{p_{\mathrm{out}}}{V_{\mathrm{rms}}}, -30, 30\right), \qquad
+i_q^\star = \operatorname{clip}\left(\frac{\sqrt{2}}{3}\frac{q_{\mathrm{out}}}{V_{\mathrm{rms}}}, -30, 30\right), \qquad
+i_0^\star = 0.
+\]
+
+`SlaveLcl1IPI` tracks that reference on the `Lcl1` inverter current with a PI loop (\(k_p = 0.005\), \(k_i = 200\)) and produces the slave modulation.
 
 ### 4. Logging
 
