@@ -37,22 +37,28 @@ Every tick runs `Observer`, `Controller` and `Logger` in `observe_and_control`, 
 \dot{\omega} = \frac{3g}{2\ell}\sin\theta + \frac{3}{m\ell^2}\tau.
 \]
 
-The node is an `rg.ODENode` and reads `Controller.State.tau`; `rg.ODESystem` integrates it at `PLANT_DT = "0.01"` s.
+With \(m = 1.0\ \mathrm{kg}\), \(\ell = 1.0\ \mathrm{m}\) and \(g = 9.81\ \mathrm{m/s^2}\), the node is an `rg.ODENode` that reads `Controller.State.tau`; `rg.ODESystem` integrates it at `PLANT_DT = "0.01"` s.
 
 ### 2. Controller
 
-`Observer` publishes `sin_theta = sin(theta)`, `cos_theta = cos(theta)` and `omega`. `Controller` recovers the wrapped angle with `atan2(sin_theta, cos_theta)` and computes the clipped PD torque
+`Observer` publishes `sin_theta = sin(theta)`, `cos_theta = cos(theta)` and `omega`. `Controller` runs at `CONTROL_DT = "0.05"` s, recovers the wrapped angle with `atan2(sin_theta, cos_theta)`, and computes the clipped PD torque with `KP = 14.0` N m/rad, `KD = 4.0` N m s/rad and `TORQUE_MAX = 4.0` N m:
 
 \[
 \tau = \operatorname{clip}_{[-\tau_{\max},\ \tau_{\max}]}
 \left(-k_p \operatorname{atan2}(\sin\theta, \cos\theta) - k_d \omega\right).
 \]
 
-It runs at `CONTROL_DT = "0.05"` s, so `Controller.State.tau` is sampled and held for five plant ticks at a time, giving the step-shaped torque trace in the result figure.
+`Controller.State.tau` is sampled and held for five plant ticks at a time, giving the step-shaped torque trace in the result figure.
 
 ### 3. Scenario
 
-`PLANT_DT = "0.01"` s, `CONTROL_DT = "0.05"` s, `MASS = 1.0` kg, `LENGTH = 1.0` m, `GRAVITY = 9.81` m/s², `KP = 14.0`, `KD = 4.0`, `TORQUE_MAX = 4.0` N m, `THETA0 = pi` rad (hanging down), `OMEGA0 = 0.0` rad/s and `DEFAULT_STEPS = 700`.
+The rod starts hanging down at \(\theta_0 = \pi\) rad with zero angular velocity and is driven upright. The default run lasts 700 ticks.
+
+| Part | Value |
+| --- | --- |
+| Initial angle | \(\pi\) rad from the upright position (hanging down) |
+| Initial angular velocity | 0 rad/s |
+| Default run | 700 ticks |
 
 ### 4. Logging
 
@@ -77,7 +83,7 @@ tau=-0.000000
 figure = docs/assets/examples/controlled_pendulum/controlled_pendulum.svg
 ```
 
-The rod starts hanging at \(\theta = \pi\), the torque saturates at \(-4\) N m and swings it upright, and the controller then holds \(\theta \approx 0\) with zero torque. The final sample has `theta = 0.000000`, `omega = 0.000000` and `tau = 0.000000`.
+The rod starts hanging at \(\theta = \pi\), the torque saturates at \(-4\) N m and swings it upright, and the controller then holds \(\theta \approx 0\) with zero torque. The final sample has `theta = 0.000000`, `omega = -0.000000` and `tau = -0.000000` (zero to six decimal places).
 
 ## Run it
 

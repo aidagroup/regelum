@@ -2,9 +2,11 @@
 
 Steps (the sections of this file and of the documentation page):
 
-1. Plant      - PendulumODE: uniform rod driven by the held torque.
-2. Controller - Observer and Controller: angle features and clipped PD torque.
-3. Scenario   - step sizes, physical parameters, gains and initial state.
+1. Plant      - PLANT_DT, rod mass, length and gravity, PendulumODE: uniform rod
+                driven by the held torque.
+2. Controller - CONTROL_DT, gains, torque bound, Observer and Controller: angle
+                features and clipped PD torque.
+3. Scenario   - initial angle, initial angular velocity and default run length.
 4. Logging    - Logger: one sample per tick with the held torque.
 """
 
@@ -23,12 +25,15 @@ from examples.controlled_pendulum import figures
 from examples.controlled_pendulum.figures import draw as draw
 from examples.utils import cli, console
 
-Sample = tuple[float, float, float, float]
-
-
 # ---------------------------------------------------------------------------
 # 1. Plant
 # ---------------------------------------------------------------------------
+PLANT_DT = "0.01"  # s, integration step of the plant (100 Hz)
+MASS = 1.0  # kg, rod mass
+LENGTH = 1.0  # m, rod length
+GRAVITY = 9.81  # m/s^2, gravitational acceleration
+
+
 class PendulumODE(rg.ODENode):
     """Uniform rod around the upright equilibrium, driven by the pivot torque."""
 
@@ -67,6 +72,12 @@ class PendulumODE(rg.ODENode):
 # ---------------------------------------------------------------------------
 # 2. Controller
 # ---------------------------------------------------------------------------
+CONTROL_DT = "0.05"  # s, controller step (20 Hz)
+KP = 14.0  # N m / rad, proportional gain
+KD = 4.0  # N m s / rad, derivative gain
+TORQUE_MAX = 4.0  # N m, command saturation
+
+
 class Observer(rg.Node):
     """Publishes sine, cosine and angular velocity for the controller."""
 
@@ -119,14 +130,6 @@ class Controller(rg.Node):
 # ---------------------------------------------------------------------------
 # 3. Scenario
 # ---------------------------------------------------------------------------
-PLANT_DT = "0.01"  # s, integration step of the plant (100 Hz)
-CONTROL_DT = "0.05"  # s, controller step (20 Hz)
-MASS = 1.0  # kg, rod mass
-LENGTH = 1.0  # m, rod length
-GRAVITY = 9.81  # m/s^2, gravitational acceleration
-KP = 14.0  # N m / rad, proportional gain
-KD = 4.0  # N m s / rad, derivative gain
-TORQUE_MAX = 4.0  # N m, command saturation
 THETA0 = math.pi  # rad, start hanging down
 OMEGA0 = 0.0  # rad/s, initial angular velocity
 DEFAULT_STEPS = 700  # ticks of the default run
@@ -135,6 +138,9 @@ DEFAULT_STEPS = 700  # ticks of the default run
 # ---------------------------------------------------------------------------
 # 4. Logging
 # ---------------------------------------------------------------------------
+Sample = tuple[float, float, float, float]
+
+
 class Logger(rg.Node):
     """Appends time, angle, angular velocity and held torque every tick."""
 
@@ -160,13 +166,13 @@ def build_system(
     kd: float = KD,
 ) -> rg.PhasedReactiveSystem:
     """Wire plant, observer, controller and logger into a closed loop."""
-    # 1. Plant
+    # 3. Scenario: initial angle and angular velocity enter the plant here.
     pendulum = PendulumODE(theta0=theta0, omega0=omega0)
+    # 1. Plant
     plant = rg.ODESystem(nodes=(pendulum,), dt=PLANT_DT)
     # 2. Controller
     observer = Observer()
     controller = Controller(kp=kp, kd=kd, dt=CONTROL_DT)
-    # 3. Scenario: PLANT_DT, CONTROL_DT, gains and initial state are section 3.
     # 4. Logging
     logger = Logger()
     # Phases and guards
@@ -202,6 +208,16 @@ def run(
     return cast(list[Sample], system.read(Logger.State.samples))
 
 
+def print_result(samples: list[Sample], output_dir: Path) -> None:
+    """Print the last sample and the figure path."""
+    time, theta, omega, tau = samples[-1]
+    print(f"time={time:.2f}")
+    print(f"theta={theta:.6f}")
+    print(f"omega={omega:.6f}")
+    print(f"tau={tau:.6f}")
+    print(f"figure = {output_dir / 'controlled_pendulum.svg'}")
+
+
 @dataclass(frozen=True)
 class Options:
     """Run the controlled pendulum example."""
@@ -235,12 +251,7 @@ def main() -> None:
         system=system,
     )
     figures.save_all(system, samples, options.output_dir, tau_max=TORQUE_MAX)
-    time, theta, omega, tau = samples[-1]
-    print(f"time={time:.2f}")
-    print(f"theta={theta:.6f}")
-    print(f"omega={omega:.6f}")
-    print(f"tau={tau:.6f}")
-    print(f"figure = {options.output_dir / 'controlled_pendulum.svg'}")
+    print_result(samples, options.output_dir)
 
 
 if __name__ == "__main__":
