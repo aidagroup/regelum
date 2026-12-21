@@ -1,8 +1,22 @@
+"""One file, two systems: a C3 violation and an accepted C2* cycle.
+
+Steps:
+
+1. Nodes        - X, Y
+2. C3 violation - build_c3_violation
+3. C2* accepted - build_c2star_system
+"""
+
 from __future__ import annotations
 
-# ruff: noqa: I001
-import regelum as rg
 import random
+
+import regelum as rg
+from examples.utils import console
+
+# ---------------------------------------------------------------------------
+# 1. Nodes
+# ---------------------------------------------------------------------------
 
 
 class X(rg.Node):
@@ -21,6 +35,11 @@ class Y(rg.Node):
         return self.State(y=y & bool(random.getrandbits(1)))
 
 
+# ---------------------------------------------------------------------------
+# 2. C3 violation
+# ---------------------------------------------------------------------------
+
+
 def build_c3_violation() -> rg.PhasedReactiveSystem:
     return rg.PhasedReactiveSystem(
         phases=[
@@ -35,6 +54,11 @@ def build_c3_violation() -> rg.PhasedReactiveSystem:
             )
         ]
     )
+
+
+# ---------------------------------------------------------------------------
+# 3. C2* accepted
+# ---------------------------------------------------------------------------
 
 
 def build_c2star_system() -> rg.PhasedReactiveSystem:
@@ -67,10 +91,11 @@ def main() -> None:
     except rg.CompileError as exc:
         issue = exc.report.issues[0]
         print(f"{issue.location}: {issue.message}")
+    else:
+        raise RuntimeError("Expected C3 violation, but system compiled.")
 
     system = build_c2star_system()
-    report = system.compile_report
-    print(f"compile ok = {report.ok}, verified = {report.verified}")
+    console.print_compile_summary(system)
     print("C2* status = pass")
 
 

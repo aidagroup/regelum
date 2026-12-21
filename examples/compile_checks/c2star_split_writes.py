@@ -1,8 +1,25 @@
+"""C2*: a two-phase cycle that is dead after one traversal.
+
+``phi0`` writes ``X.x`` and ``phi1`` writes ``Y.y``; the guards require ``y`` to
+be both false to enter ``phi1`` and true to return to ``phi0``, so ``phi0``
+cannot be re-entered.
+
+Steps:
+
+1. Nodes  - X, Y
+2. Wiring - build_system declares the cycle phi0 -> phi1 -> phi0
+"""
+
 from __future__ import annotations
 
 import random
 
 import regelum as rg
+from examples.utils import console
+
+# ---------------------------------------------------------------------------
+# 1. Nodes
+# ---------------------------------------------------------------------------
 
 
 class X(rg.Node):
@@ -43,6 +60,11 @@ class Y(rg.Node):
         return self.State(y=self._rng.random() < self.p)
 
 
+# ---------------------------------------------------------------------------
+# 2. Wiring
+# ---------------------------------------------------------------------------
+
+
 def build_system(
     p_x: float = 0.5,
     p_y: float = 0.5,
@@ -74,8 +96,7 @@ def build_system(
 
 def main() -> None:
     system = build_system()
-    report = system.compile_report
-    print(f"compile ok = {report.ok}, verified = {report.verified}")
+    console.print_compile_summary(system)
     print("C2* status = pass")
     print("cycle phi0 -> phi1 -> phi0 is dead after one traversal")
 

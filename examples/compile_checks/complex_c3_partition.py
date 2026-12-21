@@ -1,6 +1,20 @@
+"""C3: an exhaustive disjoint partition and an overlapping one.
+
+Steps:
+
+1. Nodes               - Diagnostics, NormalMode, DegradedMode, ShutdownMode
+2. Accepted partition  - build_ok_system
+3. Overlapping guards  - build_bad_overlap_system
+"""
+
 from __future__ import annotations
 
 import regelum as rg
+from examples.utils import console
+
+# ---------------------------------------------------------------------------
+# 1. Nodes
+# ---------------------------------------------------------------------------
 
 
 class Diagnostics(rg.Node):
@@ -23,6 +37,11 @@ class DegradedMode(rg.Node):
 class ShutdownMode(rg.Node):
     class State(rg.NodeState):
         entered: bool = rg.var(init=False)
+
+
+# ---------------------------------------------------------------------------
+# 2. Accepted partition
+# ---------------------------------------------------------------------------
 
 
 def build_ok_system() -> rg.PhasedReactiveSystem:
@@ -64,6 +83,11 @@ def build_ok_system() -> rg.PhasedReactiveSystem:
     )
 
 
+# ---------------------------------------------------------------------------
+# 3. Overlapping guards
+# ---------------------------------------------------------------------------
+
+
 def build_bad_overlap_system() -> rg.PhasedReactiveSystem:
     diagnostics = Diagnostics()
     normal = NormalMode()
@@ -102,8 +126,7 @@ def build_bad_overlap_system() -> rg.PhasedReactiveSystem:
 
 def main() -> None:
     ok_system = build_ok_system()
-    report = ok_system.compile_report
-    print(f"ok system: compile={report.ok}, verified={report.verified}")
+    console.print_compile_summary(ok_system)
 
     try:
         build_bad_overlap_system()
@@ -112,7 +135,7 @@ def main() -> None:
         for issue in exc.report.issues:
             print(f"{issue.location}: {issue.message}")
         return
-    print("bad system: compile=True")
+    raise RuntimeError("Expected C3 violation for the overlapping guards.")
 
 
 if __name__ == "__main__":
