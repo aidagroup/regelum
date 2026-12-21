@@ -134,15 +134,15 @@ compile_ok = True, verified = True
 phase schedules: arrive=('RequestSource', 'AdmissionControl') | balance=('LoadBalancer',) | serve=('Workers',) | monitor=('Monitor',) | shed_load=('OverloadController',) | scale_out=('Autoscaler',) | scale_in=('Autoscaler',) | relax=('OverloadController',) | log=('Logger',)
 
 [controlled autoscaling + load shedding]
-  branches: shed_load=53, scale_out=6, scale_in=6, none=535
+  branches: shed_load=53, scale_out=6, scale_in=6, relax=535
   traffic : arrived=39365, served=32498, dropped=559, shed_admission=6306
   queues  : peak=321, mean=11.89, peak_latency=1.98, max_active_workers=8
 [static baseline (4 workers, no controller)]
-  branches: shed_load=0, scale_out=0, scale_in=0, none=600
+  branches: shed_load=0, scale_out=0, scale_in=0, relax=600
   traffic : arrived=39365, served=26452, dropped=12913, shed_admission=0
   queues  : peak=184, mean=41.81, peak_latency=2.37, max_active_workers=4
 [autoscaling without load shedding]
-  branches: shed_load=75, scale_out=6, scale_in=6, none=513
+  branches: shed_load=75, scale_out=6, scale_in=6, relax=513
   traffic : arrived=39365, served=34019, dropped=5344, shed_admission=0
   queues  : peak=349, mean=29.86, peak_latency=2.21, max_active_workers=8
 

@@ -584,7 +584,7 @@ class Logger(rg.Node):
         elif inputs.underloaded:
             branch = "scale_in"
         else:
-            branch = "none"
+            branch = "relax"
         sample = Sample(
             tick=inputs.tick,
             arrival_rate=inputs.arrival_rate,

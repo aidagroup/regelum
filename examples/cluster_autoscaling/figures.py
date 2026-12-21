@@ -150,7 +150,7 @@ def draw(
 
 def summarize(samples: Sequence[Sample]) -> dict[str, float]:
     """Compute the totals and peaks printed for one run."""
-    branches = {name: 0 for name in ("shed_load", "scale_out", "scale_in", "none")}
+    branches = {name: 0 for name in ("shed_load", "scale_out", "scale_in", "relax")}
     for sample in samples:
         branches[sample.branch] += 1
     total_queue_values = [sample.total_queue for sample in samples]
@@ -160,7 +160,7 @@ def summarize(samples: Sequence[Sample]) -> dict[str, float]:
         "shed_load": float(branches["shed_load"]),
         "scale_out": float(branches["scale_out"]),
         "scale_in": float(branches["scale_in"]),
-        "none": float(branches["none"]),
+        "relax": float(branches["relax"]),
         "arrived": float(sum(sample.arrivals for sample in samples)),
         "served": float(sum(sum(sample.served) for sample in samples)),
         "dropped": float(sum(sum(sample.dropped) for sample in samples)),
@@ -180,7 +180,7 @@ def print_results(name: str, totals: dict[str, float]) -> None:
         f"shed_load={int(totals['shed_load'])}, "
         f"scale_out={int(totals['scale_out'])}, "
         f"scale_in={int(totals['scale_in'])}, "
-        f"none={int(totals['none'])}"
+        f"relax={int(totals['relax'])}"
     )
     print(
         "  traffic : "
@@ -278,7 +278,7 @@ def scene(samples: Sequence[Sample]) -> animation.Scene:
     handles = list(patches)
     labels = [patch.get_label() for patch in handles]
     handles.append(Patch(facecolor=th.panel, edgecolor=th.axis, linewidth=0.6))
-    labels.append("none")
+    labels.append("relax")
     legend_ax.legend(
         handles,
         labels,
