@@ -2,7 +2,7 @@
 
 Post-instantiation connections with `rg.port(...).connect(...)` for two
 instances of each node class. Each `Accumulator` reads its own `NumberSource`
-and its own previous total; after three ticks the totals are 9 and 21.
+and its own previous total; after the default five ticks the totals are 15 and 35.
 
 Run:
 

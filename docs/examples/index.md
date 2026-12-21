@@ -132,19 +132,19 @@ in `examples/utils/`.
 
 <div class="grid cards" markdown>
 
--   [![Instance connections](../assets/examples/instance_connect/instance_connect_graph.svg#only-light)![Instance connections](../assets/examples/instance_connect/instance_connect_graph-dark.svg#only-dark)](instance_connect.md)
+-   [![Instance connections](../assets/examples/instance_connect/instance_connect.gif#only-light)![Instance connections](../assets/examples/instance_connect/instance_connect-dark.gif#only-dark)](instance_connect.md)
 
     **[Instance connections](instance_connect.md)**
 
     Ports connected after instantiation, for several instances of one node class.
 
--   [![Xcos algebraic-loop resolution](../assets/examples/xcos_loop_resolving/xcos_loop_resolving_graph.svg#only-light)![Xcos algebraic-loop resolution](../assets/examples/xcos_loop_resolving/xcos_loop_resolving_graph-dark.svg#only-dark)](xcos_loop_resolving.md)
+-   [![Xcos algebraic-loop resolution](../assets/examples/xcos_loop_resolving/xcos_loop_resolving.gif#only-light)![Xcos algebraic-loop resolution](../assets/examples/xcos_loop_resolving/xcos_loop_resolving-dark.gif#only-dark)](xcos_loop_resolving.md)
 
     **[Xcos algebraic-loop resolution](xcos_loop_resolving.md)**
 
     The compiler rejects an algebraic loop, and phases resolve it.
 
--   [![Compile checks](../assets/examples/compile_checks/compile_checks_graph.svg#only-light)![Compile checks](../assets/examples/compile_checks/compile_checks_graph-dark.svg#only-dark)](compile_checks.md)
+-   [![Compile checks](../assets/examples/compile_checks/compile_checks.gif#only-light)![Compile checks](../assets/examples/compile_checks/compile_checks-dark.gif#only-dark)](compile_checks.md)
 
     **[Compile checks](compile_checks.md)**
 

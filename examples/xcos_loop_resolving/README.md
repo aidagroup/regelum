@@ -2,7 +2,7 @@
 
 The literal Xcos feedback loop (constant + sum + gain -1) is rejected as a C1
 phase dependency cycle; splitting it into `sum` and `gain` phases resolves the
-loop with a one-tick delay, matching the Xcos delay-block repair.
+loop with a one-tick delay, the role a delay block plays in the Xcos diagram.
 
 Run:
 

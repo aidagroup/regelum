@@ -1,124 +1,84 @@
 # Xcos Algebraic-Loop Resolution
 
-This example reproduces the Scilab/Xcos direct-feedthrough feedback diagram:
-Regelum rejects it as a C1 phase-dependency cycle and resolves it with two
-phases, matching the Xcos repair with an explicit delay block.
+A constant, a sum block and a gain of \(-1\) in feedback form an algebraic loop; Regelum rejects the one-phase model at compile time and runs it once the loop is split into two phases.
+
+![Xcos loop animation](../assets/examples/xcos_loop_resolving/xcos_loop_resolving.gif#only-light)
+![Xcos loop animation](../assets/examples/xcos_loop_resolving/xcos_loop_resolving-dark.gif#only-dark)
 
 ## What this example shows
 
-A constant, a sum block and a gain of \(-1\) in feedback form an algebraic loop
-when taken as instantaneous blocks: the sum and gain need each other's current
-output in the same evaluation step. Regelum's C1 check rejects the literal
-one-phase model at compile time, and the two-phase model `sum -> gain` breaks
-the loop with a one-tick delay. The example also states plainly that the delayed
-model is a different dynamical system from the instantaneous equations. It
-exercises C1, C3, an acyclic phase graph, and cross-phase state feedback.
+Taken as instantaneous blocks, the sum and the gain each need the other's current output in the same evaluation step. Scilab/Xcos stops on such a diagram with the message "Algebraic loop." and runs it after a delay block is inserted in the feedback path. Regelum treats the same diagram in the same two steps: the C1 check rejects the literal one-phase model, and a `sum` phase followed by a `gain` phase puts a one-tick delay in the feedback. The delayed model is a different dynamical system from the instantaneous equations, and the page states both. The example exercises C1, an unconditional phase chain and state feedback across ticks.
 
 ## Where it comes from
 
-- Scilab, "xcos - Block diagram editor and GUI for the hybrid simulator",
-  Scilab Online Help, 2025.0.0.
-  [https://help.scilab.org/docs/2025.0.0/en_US/xcos.html](https://help.scilab.org/docs/2025.0.0/en_US/xcos.html)
-  - the Xcos block-diagram editor and compiler/simulator semantics. The two
-  screenshots show the literal constant/sum/gain direct-feedthrough diagram and
-  the same diagram repaired with an explicit delay block; the Regelum node
-  classes and phases reproduce that structure and its one-tick delay.
-- The literal and phase-scheduled Regelum systems and the comparison are written
-  for this example. No algebraic-node variant or closed-form solver is included:
-  the delay model is the only compiled model.
+- Scilab, "xcos - Block diagram editor and GUI for the hybrid simulator", Scilab Online Help, 2025.0.0. [https://help.scilab.org/docs/2025.0.0/en_US/xcos.html](https://help.scilab.org/docs/2025.0.0/en_US/xcos.html) - the block-diagram editor in which the two diagrams of this page are drawn: the literal constant/sum/gain feedback with its "Algebraic loop." message, and the same diagram with a delay block in the feedback path.
+- The four node classes, the literal one-phase system and the two-phase system are written for this example. It contains no algebraic-equation solver: the delayed model is the only one that compiles.
 
 ## Structure
 
 ![Phase graph of the Xcos algebraic-loop example](../assets/examples/xcos_loop_resolving/xcos_loop_resolving_graph.svg#only-light)
 ![Phase graph of the Xcos algebraic-loop example](../assets/examples/xcos_loop_resolving/xcos_loop_resolving_graph-dark.svg#only-dark)
 
-One tick runs `sum` and then `gain`; `Sum` reads `Gain.State.output` from the
-previous tick because `Gain` is not active in the `sum` phase.
+Every tick runs `sum` and then `gain`, and ends. `Sum` reads the gain output of the previous tick, because `Gain` runs in a later phase. All 6 compile checks are verified.
 
 | Phase | Nodes | What happens |
 | --- | --- | --- |
-| `sum` | `Constant`, `Sum` | `Constant` publishes 1.0; `Sum` computes \(1 + g_{k-1}\) and transitions unconditionally to `gain`. |
-| `gain` | `Gain`, `Trash` | `Gain` computes \(-s_k\); `Trash` records it and the phase terminates the tick. |
+| `sum` | `Constant`, `Sum` | `Constant` publishes \(1\); `Sum` computes \(s_k = 1 + g_{k-1}\). |
+| `gain` | `Gain`, `Trash` | `Gain` computes \(g_k = -s_k\); `Trash` records it. |
 
 ## Steps
 
 ### 1. The Xcos diagram
 
-The literal diagram has a constant, a sum block and a gain block in a feedback
-loop:
+The literal diagram has a constant, a sum block and a gain block in a feedback loop, and Xcos reports an algebraic loop:
 
 ![Literal algebraic loop in Scilab/Xcos](../assets/examples/xcos_loop_resolving/scilab_algebraic_loop.png){ width="620" }
 
-The four Regelum nodes correspond to the blocks: `Constant`, `Sum`, `Gain` and
-`Trash` (the recorder for `Gain.State.output`). The instantaneous equations are
+Four nodes stand for the blocks: `Constant`, `Sum`, `Gain` and `Trash`, the recorder of the gain output. With \(s\) the sum and \(g\) the gain output, the instantaneous equations are
 
 \[
 s = 1 + g, \qquad g = -s
 \quad\Rightarrow\quad s = \frac{1}{2}, \qquad g = -\frac{1}{2}.
 \]
 
-### 2. Why it is rejected (the algebraic loop)
+### 2. The algebraic loop
 
-`build_literal_system` puts `Constant`, `Sum`, `Gain` and `Trash` in the single
-phase `literal-loop`. `Sum` reads `Gain.State.output` and `Gain` reads
-`Sum.State.total`, so the phase dependency graph contains the cycle
-`Sum -> Gain -> Sum`. C1 cannot schedule that phase and the compiler reports:
+`build_literal_system` puts all four nodes in the single phase `literal-loop`. `Sum` reads `Gain.State.output` and `Gain` reads `Sum.State.total`, so the dependency graph of the phase contains the cycle `Sum -> Gain -> Sum`. No execution order satisfies both reads, and C1 rejects the system:
 
 ```text
 literal-loop: C1 violation: phase dependency graph is cyclic (Constant->Sum, Gain->Sum, Gain->Trash, Sum->Gain)
 ```
 
-The compiler is a scheduler, not an algebraic-equation solver; it refuses the
-direct-feedthrough cycle instead of solving \(s = 1 - s\).
+The compiler orders nodes; it does not solve \(s = 1 - s\).
 
 ### 3. Resolution with phases
 
-The repair puts an explicit delay in the feedback path:
+In Xcos the diagram runs after a delay block is placed in the feedback path:
 
 ![Resolved Xcos diagram with a delay block](../assets/examples/xcos_loop_resolving/scilab_resolved.png){ width="420" }
 
-In Regelum the same structure is two phases: `sum` runs `Constant` and `Sum`,
-then `gain` runs `Gain` and `Trash`. With \(g_{-1} = 0\) the tick recurrence is
+`build_system` expresses the delay with two phases: `sum` runs `Constant` and `Sum`, then `gain` runs `Gain` and `Trash`. With \(g_0 = 0\), tick \(k\) computes
 
 \[
 s_k = 1 + g_{k-1}, \qquad g_k = -s_k, \qquad k = 1, 2, \ldots
 \]
 
-This is a different system from the instantaneous equations: it has a one-tick
-delay and oscillates between \(1\) and \(0\) instead of converging to
-\(s = 0.5\), \(g = -0.5\). The compile report verifies both phase schedules,
-`sum: ('Constant', 'Sum')` and `gain: ('Gain', 'Trash')`, with no cycles.
+This recurrence alternates between \(s = 1\), \(g = -1\) and \(s = 0\), \(g = 0\); it does not converge to the instantaneous solution \(s = 1/2\), \(g = -1/2\).
 
-### 4. Result compared with Scilab
+### 4. Run
 
-The phase-scheduled run matches the Xcos delay-block recurrence:
-
-| Tick | `Sum.total` \(= s_k\) | `Gain.output` \(= g_k\) | `Trash.last` |
-| --- | --- | --- | --- |
-| 1 | 1.0 | -1.0 | -1.0 |
-| 2 | 0.0 | -0.0 | -0.0 |
-| 3 | 1.0 | -1.0 | -1.0 |
-| 4 | 0.0 | -0.0 | -0.0 |
-| 5 | 1.0 | -1.0 | -1.0 |
-
-The `-0.0` entries come from Python floating-point multiplication
-`-1.0 * 0.0`.
+`run` steps the two-phase system and returns `Sum.total`, `Gain.output` and `Trash.last` after every tick. `print_result` prints them and the figure path; `main` first prints the C1 violation of the literal system.
 
 ## Result
 
-Command:
+What was run: the default 10-tick run, no random seed:
 
 ```bash
 uv run python -m examples.xcos_loop_resolving.xcos_loop_resolving
 ```
 
-Default options: 10 ticks, no randomness. The result figure shows the
-`sum -> gain` phase graph and the tick signals:
-
 ![Xcos phase-scheduled loop ticks](../assets/examples/xcos_loop_resolving/xcos_loop_resolving.svg#only-light)
 ![Xcos phase-scheduled loop ticks](../assets/examples/xcos_loop_resolving/xcos_loop_resolving-dark.svg#only-dark)
-
-Printed output:
 
 ```text
 === literal diagram ===
@@ -132,11 +92,15 @@ tick 2: sum=0.0, gain=-0.0, trash=-0.0
 tick 3: sum=1.0, gain=-1.0, trash=-1.0
 tick 4: sum=0.0, gain=-0.0, trash=-0.0
 tick 5: sum=1.0, gain=-1.0, trash=-1.0
+tick 6: sum=0.0, gain=-0.0, trash=-0.0
+tick 7: sum=1.0, gain=-1.0, trash=-1.0
+tick 8: sum=0.0, gain=-0.0, trash=-0.0
+tick 9: sum=1.0, gain=-1.0, trash=-1.0
+tick 10: sum=0.0, gain=-0.0, trash=-0.0
+figure = docs/assets/examples/xcos_loop_resolving/xcos_loop_resolving.svg
 ```
 
-The literal phase fails C1 with the cycle listed; the two-phase model compiles
-verified and reproduces the delayed recurrence \(s_k = 1 + g_{k-1}\),
-\(g_k = -s_k\) with \(g_{-1} = 0\).
+The literal phase fails C1 with the cycle listed. The two-phase system compiles and follows the delayed recurrence: the sum alternates between \(1\) and \(0\), and the gain output between \(-1\) and \(0\). The `-0.0` entries are the floating-point product `-1.0 * 0.0`. Only the Regelum systems were run for this page; the Xcos diagrams are shown as screenshots.
 
 ## Run it
 
@@ -146,12 +110,10 @@ uv run python -m examples.xcos_loop_resolving.xcos_loop_resolving
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--ticks` | `10` | Number of ticks. |
-| `--output-dir` | `docs/assets/examples/xcos_loop_resolving` | Where the result figure and the structure graph are written. |
+| `--steps` | `10` | Number of ticks. |
+| `--output-dir` | `docs/assets/examples/xcos_loop_resolving` | Where the result figure, the structure graph and the animation are written. |
 
-The default run regenerates the result figure and the structure graph (light and
-dark); the two Scilab screenshots are static PNG assets and there is no
-animation.
+The default run regenerates `xcos_loop_resolving.svg`, `xcos_loop_resolving_graph.svg` and `xcos_loop_resolving.gif`, each with a dark twin, under the output directory. The two Scilab screenshots are static PNG files.
 
 ## Source code
 

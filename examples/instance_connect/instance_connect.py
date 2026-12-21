@@ -10,7 +10,7 @@ Steps (the sections of this file and of the documentation page):
 
 1. Nodes   - NumberSource, Accumulator
 2. Wiring  - build_system
-3. Run     - Options, main
+3. Run     - run, print_result, Options, main
 """
 
 from __future__ import annotations
@@ -85,39 +85,48 @@ def build_system() -> rg.PhasedReactiveSystem:
     )
 
 
-def run(system: rg.PhasedReactiveSystem, steps: int) -> list[Mapping[str, int]]:
-    """Step ``system`` once per tick and keep every snapshot."""
+# ---------------------------------------------------------------------------
+# 3. Run
+# ---------------------------------------------------------------------------
+DEFAULT_STEPS = 5  # ticks of the default run
+
+
+def run(system: rg.PhasedReactiveSystem, steps: int = DEFAULT_STEPS) -> list[Mapping[str, int]]:
+    """Step ``system`` once per tick and return the snapshot before and after every tick."""
     snapshots: list[Mapping[str, int]] = [system.snapshot()]
-    for _ in range(max(steps, 3)):
+    for _ in range(steps):
         system.step()
         snapshots.append(system.snapshot())
     return snapshots
 
 
-# ---------------------------------------------------------------------------
-# 3. Run
-# ---------------------------------------------------------------------------
+def print_result(
+    system: rg.PhasedReactiveSystem, snapshots: list[Mapping[str, int]], output_dir: Path
+) -> None:
+    """Print the resolved inputs, the first and the last snapshot and the figure path."""
+    print("inputs:", system.compile_report.inputs)
+    print("initial:", snapshots[0])
+    print(f"after {len(snapshots) - 1} ticks:", snapshots[-1])
+    print(f"figure = {output_dir / 'instance_connect.svg'}")
 
 
 @dataclass(frozen=True)
 class Options:
     """Run the instance-connection example."""
 
-    steps: int = 5
+    steps: int = DEFAULT_STEPS
     """Number of ticks."""
     output_dir: Path = Path("docs/assets/examples/instance_connect")
-    """Where the result figure and the structure graph are written."""
+    """Where the result figure, the structure graph and the animation are written."""
 
 
 def main() -> None:
     options = cli.parse(Options)
     system = build_system()
     console.print_compile_summary(system)
-    print("inputs:", system.compile_report.inputs)
     snapshots = run(system, options.steps)
-    print("initial:", snapshots[0])
-    print("after 3 ticks:", snapshots[3])
-    figures.save_all(system, snapshots[: options.steps + 1], options.output_dir)
+    figures.save_all(system, snapshots, options.output_dir)
+    print_result(system, snapshots, options.output_dir)
 
 
 if __name__ == "__main__":

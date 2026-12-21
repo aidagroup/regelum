@@ -5,11 +5,11 @@ each running the same ``Accumulator``.  Every phase has an early-exit guard and
 a continue guard; the last phase falls through to termination.  The phase graph
 is acyclic, so C2* passes by topology regardless of the node body.
 
-Steps:
+Steps (the sections of this file):
 
-1. Nodes  - Accumulator
-2. Wiring - build_system (step_0 .. step_{max_steps-1})
-3. Run    - Options, main
+1. Nodes   - Accumulator
+2. Wiring  - build_system (step_0 .. step_{max_steps-1})
+3. Run     - CASES, run, print_result, Options, main
 """
 
 from __future__ import annotations
@@ -52,6 +52,7 @@ def build_system(
     threshold: int = 3,
     step_size: int = 1,
 ) -> rg.PhasedReactiveSystem:
+    """Chain ``max_steps`` phases; each one leaves the tick once the counter reaches ``threshold``."""
     if max_steps < 1:
         raise ValueError("max_steps must be >= 1")
 
@@ -80,6 +81,24 @@ def build_system(
 # ---------------------------------------------------------------------------
 # 3. Run
 # ---------------------------------------------------------------------------
+CASES = ((8, 3), (4, 999))  # (max_steps, threshold): an early exit and a full chain
+
+
+def run(system: rg.PhasedReactiveSystem) -> tuple[list[str], list[int]]:
+    """Run one tick; return the executed phases and the counter before and after each."""
+    records = system.step()
+    trace = [record.phase for record in records]
+    counts = [0] + [int(record.state["counter"]) for record in records]
+    return trace, counts
+
+
+def print_result(system: rg.PhasedReactiveSystem, trace: list[str], counts: list[int]) -> None:
+    """Print the compile outcome, the executed phases and the final counter of one case."""
+    console.print_compile_summary(system)
+    print(f"issues = {len(system.compile_report.issues)}")
+    print(f"trace      = {' -> '.join(trace)} -> stop")
+    print(f"final c    = {counts[-1]}")
+    print(f"steps run  = {len(trace)}, early exit = {len(trace) < len(system.phases)}")
 
 
 @dataclass(frozen=True)
@@ -87,27 +106,23 @@ class Options:
     """Run the bounded-loop compile check."""
 
     output_dir: Path = Path("docs/assets/examples/compile_checks")
-    """Where the result figure and the structure graph are written."""
+    """Where the result figure, the structure graph and the animation are written."""
 
 
 def main() -> None:
     options = cli.parse(Options)
-    runs = []
-    cases = ((8, 3), (4, 999))
-    for max_steps, threshold in cases:
+    runs: list[tuple[str, list[int]]] = []
+    traces: list[list[str]] = []
+    for max_steps, threshold in CASES:
         print(f"=== bounded loop, max_steps={max_steps}, threshold={threshold} ===")
         system = build_system(max_steps=max_steps, threshold=threshold)
-        console.print_compile_summary(system)
-        print(f"issues = {len(system.compile_report.issues)}")
-        records = system.step()
-        final = system.snapshot()["Accumulator.counter"]
-        print(f"trace      = {' -> '.join(record.phase for record in records)} -> stop")
-        print(f"final c    = {final}")
-        print(f"steps run  = {len(records)}, early exit = {final < max_steps}")
+        trace, counts = run(system)
+        print_result(system, trace, counts)
         print()
-        counts = [0] + [int(record.state["counter"]) for record in records]
         runs.append((f"max_steps={max_steps}, threshold={threshold}", counts))
-    figures.save_all(build_system(*cases[0]), runs, options.output_dir)
+        traces.append(trace)
+    figures.save_all(build_system(*CASES[0]), runs, traces[0], options.output_dir)
+    print(f"figure = {options.output_dir / 'compile_checks.svg'}")
 
 
 if __name__ == "__main__":
