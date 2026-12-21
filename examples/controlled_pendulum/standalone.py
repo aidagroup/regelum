@@ -17,7 +17,7 @@ import regelum as rg
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from examples import figstyle
+from examples.utils import figstyle
 
 DEFAULT_STEPS = 700
 DEFAULT_OUTPUT = Path("docs/assets/examples/pendulum/controlled_pendulum_response_torque4.svg")

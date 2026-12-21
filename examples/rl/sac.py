@@ -399,8 +399,8 @@ def build_system(
 
 
 def graph_style(system: rg.PhasedReactiveSystem) -> dict[str, Any]:
-    """Colours of the guarded branches for :func:`examples.figstyle.phase_graph`."""
-    from examples import figstyle
+    """Colours of the guarded branches for :func:`examples.utils.figstyle.phase_graph`."""
+    from examples.utils import figstyle
 
     series = figstyle.theme().series
     colors = {"learn": series[7], "targets": series[7], "reset": series[2], "rearm": series[2]}

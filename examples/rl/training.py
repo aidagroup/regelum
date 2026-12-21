@@ -147,11 +147,11 @@ def draw_training(
 ) -> Figure:
     """Phase graph of the training tick beside the learning record of a run.
 
-    ``graph`` holds keyword arguments of :func:`examples.figstyle.phase_graph`
+    ``graph`` holds keyword arguments of :func:`examples.utils.figstyle.phase_graph`
     (colours of the guarded branches, collapsed chains).  A dashed line marks the
     tick from which the guard of the update branch holds.
     """
-    from examples import figstyle
+    from examples.utils import figstyle
 
     th = figstyle.theme()
     blue = th.series[0]
@@ -234,7 +234,7 @@ def finish(
         result.save(args.log)
         print(f"episode records  -> {args.log}")
     if args.output is not None:
-        from examples import figstyle
+        from examples.utils import figstyle
 
         written = figstyle.save(lambda: draw_training(system, result, graph=graph), args.output)
         print("figure           -> " + ", ".join(str(path) for path in written))

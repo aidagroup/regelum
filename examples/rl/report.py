@@ -21,8 +21,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 from matplotlib.patches import Rectangle
 
-from examples import figstyle
 from examples.rl.training import TrainingResult, load_result, rolling_mean
+from examples.utils import figstyle
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes

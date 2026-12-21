@@ -27,7 +27,7 @@ import numpy as np
 from matplotlib.figure import Figure
 
 import regelum as rg
-from examples import figstyle
+from examples.utils import figstyle
 
 TICK_SECONDS = 1.0
 DEFAULT_N_MIN = 2

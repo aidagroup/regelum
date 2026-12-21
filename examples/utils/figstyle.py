@@ -58,6 +58,7 @@ __all__ = [
     "Theme",
     "end_label",
     "figure",
+    "graph_figure",
     "legend",
     "phase_bands",
     "phase_graph",
@@ -68,6 +69,7 @@ __all__ = [
     "ring",
     "robot",
     "runs",
+    "save_graph",
     "save",
     "share_bars",
     "storyboard",
@@ -1297,3 +1299,21 @@ def storyboard(
     graph_ax = graph_fig.subplots()
     phase_graph(graph_ax, system, **graph)
     return Board(fig=fig, graph=graph_ax, plots=plots, aside=extra)
+
+
+def graph_figure(system: rg.PhasedReactiveSystem, **graph: Any) -> Figure:
+    """A figure that holds only the phase graph of ``system`` at its natural size.
+
+    The examples save it as ``<name>_graph.svg`` for the *Structure* section of
+    their page.  Pass the keyword arguments of :func:`phase_graph` through ``graph``.
+    """
+    width, height = phase_graph_size(system, **graph)
+    fig = plt.figure(figsize=(width, height))
+    ax = fig.add_axes((0.0, 0.0, 1.0, 1.0))
+    phase_graph(ax, system, **graph)
+    return fig
+
+
+def save_graph(system: rg.PhasedReactiveSystem, path: str | Path, **graph: Any) -> list[Path]:
+    """Save :func:`graph_figure` in a light and a dark variant (see :func:`save`)."""
+    return save(lambda: graph_figure(system, **graph), path)

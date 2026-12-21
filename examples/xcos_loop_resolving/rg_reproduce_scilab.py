@@ -20,7 +20,7 @@ import regelum as rg
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from examples import figstyle
+from examples.utils import figstyle
 
 DEFAULT_TICKS = 10
 DEFAULT_OUTPUT = Path("docs/assets/examples/xcos_loop_resolving/xcos_loop_resolving.svg")

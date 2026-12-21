@@ -38,7 +38,7 @@ import numpy as np
 from matplotlib.figure import Figure
 
 import regelum as rg
-from examples import figstyle
+from examples.utils import figstyle
 
 DT = "0.02"
 CONTROL_DT = "0.02"

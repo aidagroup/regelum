@@ -507,8 +507,8 @@ def build_system(
 
 
 def graph_style(system: rg.PhasedReactiveSystem) -> dict[str, Any]:
-    """Colours and the collapsed epoch chain for :func:`examples.figstyle.phase_graph`."""
-    from examples import figstyle
+    """Colours and the collapsed epoch chain for :func:`examples.utils.figstyle.phase_graph`."""
+    from examples.utils import figstyle
 
     series = figstyle.theme().series
     epochs = [phase.name for phase in system.phases if phase.name.startswith("epoch_")]

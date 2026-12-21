@@ -33,7 +33,7 @@ and [compile report](../docs/concepts/compilation.md).
 | [`compile_checks`](compile_checks/) | Minimal positive and negative examples for C1, C3, and C2* compile checks. |
 
 Every example draws its figure with the shared style module
-[`figstyle.py`](figstyle.py): the phase graph in a figure is rendered from the
+[`utils/figstyle.py`](utils/figstyle.py): the phase graph in a figure is rendered from the
 compiled system, and each figure is saved in a light and a dark variant.
 Each example has a page in the documentation under
 [`docs/examples/`](../docs/examples/index.md).

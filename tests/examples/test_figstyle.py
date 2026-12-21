@@ -12,9 +12,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 import regelum as rg  # noqa: E402
-from examples import figstyle  # noqa: E402
 from examples.cluster_autoscaling.cluster_autoscaling import build_system  # noqa: E402
-from examples.figstyle import _layout  # noqa: E402
+from examples.utils import figstyle  # noqa: E402
+from examples.utils.figstyle import _layout  # noqa: E402
 
 
 def test_runs_returns_half_open_intervals() -> None:

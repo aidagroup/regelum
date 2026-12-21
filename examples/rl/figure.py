@@ -13,8 +13,8 @@ import argparse
 import importlib
 from pathlib import Path
 
-from examples import figstyle
 from examples.rl.training import draw_training, load_result
+from examples.utils import figstyle
 
 MODULES = {"TD3": "td3", "SAC": "sac", "PPO": "ppo", "TD3-JAX": "td3_jax"}
 

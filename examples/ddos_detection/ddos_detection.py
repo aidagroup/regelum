@@ -33,7 +33,7 @@ from matplotlib.figure import Figure
 from torch import nn
 
 import regelum as rg
-from examples import figstyle
+from examples.utils import figstyle
 
 DEFAULT_SEED = 42
 DEFAULT_N_AP = 6
