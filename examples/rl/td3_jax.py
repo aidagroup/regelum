@@ -6,28 +6,20 @@ hyperparameters, update rules).  It has the same nodes and phases as
 ``td3.py``; only the numerical library of the learner nodes changed.  One tick
 is one environment step.
 
-Phase graph of a tick::
+Steps (the sections of this file and of the documentation page):
+
+1. Environment - ``Plant``, ``Task``, ``Episode``, ``EpisodeLog`` (shared)
+2. Agent       - ``Actor``, ``QNetwork`` (shared Flax networks) and ``Controller``
+3. Training    - ``QLearner``, ``PolicyLearner``, ``PolicyTarget``, ``QTarget``
+4. What we get - ``TrainingLog``, the greedy rollout and the saved run
+
+Phase graph of a tick (the same as ``td3.py``)::
 
     act (init) -> step -> judge -> store -+-[warm]--> learn -+-[policy_due]--> improve --+
                                           |                  +-[else]--------------------+
                                           +-[else]---------------------------------------+--> log
     log -+-[Episode.done]--> reset -> rearm -> terminate
          +-[else]----------------------------> terminate
-
-==========  ============================================  ===================================
-Phase       Nodes                                         What happens
-==========  ============================================  ===================================
-``act``     ``Controller``                                behaviour policy picks the action
-``step``    ``Plant``                                     one control period of the plant
-``judge``   ``Task``, ``Episode``                         reward, terminal flags, return
-``store``   ``ReplayBuffer``                              transition goes to the buffer
-``learn``   ``BatchSampler``, ``QLearner``                critic step on a minibatch
-``improve`` ``PolicyLearner``, ``PolicyTarget``,          delayed actor step and Polyak
-            ``QTarget``                                   averaging of the target networks
-``log``     ``TrainingLog``                               losses for the learning record
-``reset``   ``Plant``, ``EpisodeLog``                     new initial state, episode record
-``rearm``   ``Episode``                                   counters of the next episode
-==========  ============================================  ===================================
 
 JAX arrays and Flax ``TrainState`` objects are immutable: a learner node keeps
 its parameters and optimizer state in its own state variables and returns new
@@ -39,26 +31,41 @@ from __future__ import annotations
 
 import copy
 import os
-from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Annotated
 
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
-import flax.linen as nn  # noqa: E402
 import jax  # noqa: E402
 import jax.numpy as jnp  # noqa: E402
 import numpy as np  # noqa: E402
 import optax  # noqa: E402
+import tyro  # noqa: E402
 from flax.training.train_state import TrainState  # noqa: E402
 
 import regelum as rg  # noqa: E402
 from examples.rl.benchmarks import Benchmark, make_benchmark  # noqa: E402
-from examples.rl.environment import Episode, EpisodeLog, Plant, Task, episode_boundary  # noqa: E402
-from examples.rl.replay import Batch, BatchSampler, ReplayBuffer  # noqa: E402
-from examples.rl.training import describe, finish, train, training_arguments  # noqa: E402
-
-Params = Any
+from examples.rl.common import figures  # noqa: E402
+from examples.rl.common.environment import (  # noqa: E402
+    Episode,
+    EpisodeLog,
+    Plant,
+    Task,
+    episode_boundary,
+)
+from examples.rl.common.evaluation import evaluate  # noqa: E402
+from examples.rl.common.networks_jax import (  # noqa: E402
+    Actor,
+    Params,
+    QNetwork,
+    make_actor,
+    make_actor_step,
+    make_critic_step,
+)
+from examples.rl.common.replay import Batch, BatchSampler, ReplayBuffer  # noqa: E402
+from examples.rl.common.training import train  # noqa: E402
+from examples.utils import cli, console  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -66,132 +73,35 @@ class TD3Config:
     """Hyperparameters, named as in CleanRL."""
 
     learning_rate: float = 3e-4
+    """Learning rate of Adam used for actor and critic."""
     buffer_size: int = 1_000_000
     gamma: float = 0.99
+    """Discount factor."""
     tau: float = 0.005
     batch_size: int = 256
+    """Minibatch size."""
     policy_noise: float = 0.2
     exploration_noise: float = 0.1
+    """Scale of the Gaussian exploration noise."""
     learning_starts: int = 25_000
     policy_frequency: int = 2
+    """Critic updates per actor update."""
     noise_clip: float = 0.5
     log_every: int = 1_000
+    """Ticks between training-log samples."""
 
 
-class Actor(nn.Module):
-    """Deterministic policy ``o -> a`` with a tanh output scaled to the action bounds."""
-
-    action_dim: int
-    action_scale: jnp.ndarray
-    action_bias: jnp.ndarray
-
-    @nn.compact
-    def __call__(self, observation: jnp.ndarray) -> jnp.ndarray:
-        x = nn.relu(nn.Dense(256)(observation))
-        x = nn.relu(nn.Dense(256)(x))
-        x = nn.Dense(self.action_dim)(x)
-        return nn.tanh(x) * self.action_scale + self.action_bias
+# ---------------------------------------------------------------------------
+# 1. Environment
+# ---------------------------------------------------------------------------
+# Shared by every algorithm: Plant, Task, Episode and EpisodeLog in
+# examples.rl.common.environment, and the episode boundary returned by
+# episode_boundary(plant, episode, episode_log).
 
 
-class QNetwork(nn.Module):
-    """Action-value function ``(o, a) -> Q``."""
-
-    @nn.compact
-    def __call__(self, observation: jnp.ndarray, action: jnp.ndarray) -> jnp.ndarray:
-        x = jnp.concatenate([observation, action], axis=-1)
-        x = nn.relu(nn.Dense(256)(x))
-        x = nn.relu(nn.Dense(256)(x))
-        return nn.Dense(1)(x)
-
-
-def make_actor(benchmark: Benchmark) -> Actor:
-    """The actor network with the action bounds of a benchmark."""
-    low, high = benchmark.action_low, benchmark.action_high
-    return Actor(
-        action_dim=benchmark.action_dim,
-        action_scale=jnp.asarray((high - low) / 2.0, dtype=jnp.float32),
-        action_bias=jnp.asarray((high + low) / 2.0, dtype=jnp.float32),
-    )
-
-
-def make_critic_step(
-    actor: Actor,
-    qf: QNetwork,
-    config: TD3Config,
-    low: jnp.ndarray,
-    high: jnp.ndarray,
-) -> Callable[..., Any]:
-    """Return the jitted twin-critic step of CleanRL's ``update_critic``."""
-
-    @jax.jit
-    def critic_step(
-        qf1_state: TrainState,
-        qf2_state: TrainState,
-        target_actor_params: Params,
-        target_qf1_params: Params,
-        target_qf2_params: Params,
-        observations: jnp.ndarray,
-        actions: jnp.ndarray,
-        rewards: jnp.ndarray,
-        next_observations: jnp.ndarray,
-        terminations: jnp.ndarray,
-        key: jax.Array,
-    ):
-        key, noise_key = jax.random.split(key, 2)
-        clipped_noise = (
-            jnp.clip(
-                jax.random.normal(noise_key, actions.shape) * config.policy_noise,
-                -config.noise_clip,
-                config.noise_clip,
-            )
-            * actor.action_scale
-        )
-        next_actions = jnp.clip(
-            actor.apply(target_actor_params, next_observations) + clipped_noise, low, high
-        )
-        qf1_next_target = qf.apply(target_qf1_params, next_observations, next_actions).reshape(-1)
-        qf2_next_target = qf.apply(target_qf2_params, next_observations, next_actions).reshape(-1)
-        min_qf_next_target = jnp.minimum(qf1_next_target, qf2_next_target)
-        next_q_value = (
-            rewards.reshape(-1) + (1 - terminations.reshape(-1)) * config.gamma * min_qf_next_target
-        )
-
-        def mse_loss(params: Params):
-            qf_a_values = qf.apply(params, observations, actions).reshape(-1)
-            return ((qf_a_values - next_q_value) ** 2).mean(), qf_a_values.mean()
-
-        (qf1_loss_value, qf1_a_value), grads1 = jax.value_and_grad(mse_loss, has_aux=True)(
-            qf1_state.params
-        )
-        (qf2_loss_value, _), grads2 = jax.value_and_grad(mse_loss, has_aux=True)(qf2_state.params)
-        qf1_state = qf1_state.apply_gradients(grads=grads1)
-        qf2_state = qf2_state.apply_gradients(grads=grads2)
-        loss = qf1_loss_value + qf2_loss_value
-        return (qf1_state, qf2_state), loss, qf1_a_value, key
-
-    return critic_step
-
-
-def make_actor_step(actor: Actor, qf: QNetwork) -> Callable[..., Any]:
-    """Return the jitted actor step of CleanRL's ``update_actor``."""
-
-    @jax.jit
-    def actor_step(
-        actor_state: TrainState,
-        qf1_state: TrainState,
-        observations: jnp.ndarray,
-    ):
-        def actor_loss(params: Params):
-            actions = actor.apply(params, observations)
-            return -qf.apply(qf1_state.params, observations, actions).mean()
-
-        actor_loss_value, grads = jax.value_and_grad(actor_loss)(actor_state.params)
-        actor_state = actor_state.apply_gradients(grads=grads)
-        return actor_state, actor_loss_value
-
-    return actor_step
-
-
+# ---------------------------------------------------------------------------
+# 2. Agent
+# ---------------------------------------------------------------------------
 class Controller(rg.Node):
     """Behaviour policy: uniform actions during warm-up, then the actor plus Gaussian noise."""
 
@@ -226,6 +136,9 @@ class Controller(rg.Node):
         return self.State(action=np.clip(action, self.low, self.high))
 
 
+# ---------------------------------------------------------------------------
+# 3. Training
+# ---------------------------------------------------------------------------
 class QLearner(rg.Node):
     """Owns the twin critic and makes one clipped double-Q step per call."""
 
@@ -381,6 +294,9 @@ class QTarget(rg.Node):
         return self.State(critic=critic)
 
 
+# ---------------------------------------------------------------------------
+# 4. What we get
+# ---------------------------------------------------------------------------
 class TrainingLog(rg.Node):
     """Records the losses every ``every`` ticks."""
 
@@ -426,11 +342,14 @@ def build_system(
     actor = make_actor(benchmark)
     critic = QNetwork()
 
+    # 1. Environment
     plant = Plant(benchmark, seed=seed)
     task = Task(benchmark)
     episode = Episode(benchmark.max_episode_steps)
     episode_log = EpisodeLog()
+    # 2. Agent
     controller = Controller(benchmark, config.exploration_noise, seed=seed + 1)
+    # 3. Training
     buffer = ReplayBuffer(
         config.buffer_size,
         benchmark.observation_dim,
@@ -442,6 +361,7 @@ def build_system(
     q_learner = QLearner(actor, critic, benchmark, config, keys=(qf1_key, qf2_key), key=noise_key)
     q_target = QTarget(tuple(state.params for state in q_learner.initial_critic), config.tau)
     policy_target = PolicyTarget(policy_learner.initial_actor.params, config.tau)
+    # 4. What we get
     training_log = TrainingLog(config.log_every)
 
     rg.port(plant.Inputs.action).connect(controller.State.action)
@@ -480,42 +400,51 @@ def build_system(
     )
 
 
-def graph_style(system: rg.PhasedReactiveSystem) -> dict[str, Any]:
-    """Colours of the guarded branches for :func:`examples.utils.figstyle.phase_graph`."""
-    from examples.utils import figstyle
+@dataclass(frozen=True)
+class Options:
+    """TD3 in JAX on a CALF benchmark, as a Regelum system."""
 
-    del system
-    series = figstyle.theme().series
-    return {
-        "colors": {
-            "learn": series[7],
-            "improve": series[1],
-            "reset": series[2],
-            "rearm": series[2],
-        }
-    }
+    benchmark: str = "pendulum"
+    """Benchmark name: pendulum, cartpole, two_tank, three_wheeled_robot, omnibot, lunar_lander or auv."""
+    total_steps: int = 1_200
+    """Number of environment steps (ticks); the default is a short smoke run."""
+    seed: int = 1
+    """Seed of the plant, the JAX keys and the samplers."""
+    config: Annotated[TD3Config, tyro.conf.OmitArgPrefixes] = field(
+        default_factory=lambda: TD3Config(learning_starts=200)
+    )
+    """Hyperparameters, named as in CleanRL; the default learning_starts is shortened for the smoke run."""
+    report_every: int = 10_000
+    """Print the running return every this many ticks."""
+    output_dir: Path = Path("docs/assets/examples/rl_td3")
+    """Directory of the figure, the structure graph and the rollout GIF of this run."""
+    log: Path | None = None
+    """Write the episode records and the rollout to this JSON file."""
 
 
 def main() -> None:
-    parser = training_arguments(
-        "TD3 in JAX on a CALF benchmark, as a Regelum system.", total_steps=100_000
-    )
-    parser.add_argument("--learning-starts", type=int, default=TD3Config.learning_starts)
-    args = parser.parse_args()
-
-    config = TD3Config(learning_starts=args.learning_starts)
-    system = build_system(args.benchmark, seed=args.seed, config=config)
-    print(describe(system))
+    options = cli.parse(Options)
+    system = build_system(options.benchmark, seed=options.seed, config=options.config)
+    console.print_compile_summary(system)
     result = train(
         system,
         algorithm="TD3-JAX",
-        benchmark=args.benchmark,
-        seed=args.seed,
-        total_steps=args.total_steps,
-        report_every=args.report_every,
-        learning_starts=config.learning_starts,
+        benchmark=options.benchmark,
+        seed=options.seed,
+        total_steps=options.total_steps,
+        report_every=options.report_every,
+        learning_starts=options.config.learning_starts,
     )
-    finish(result, args, system, graph=graph_style(system))
+    result = replace(result, rollout=evaluate(system, options.benchmark, "TD3-JAX"))
+    print()
+    print(result.summary())
+    if options.log is not None:
+        result.save(options.log)
+        print(f"episode records  -> {options.log}")
+    written = figures.save_run(
+        system, result, options.output_dir, page="rl_td3_jax", algorithm="TD3-JAX"
+    )
+    print("wrote            -> " + ", ".join(str(path) for path in written))
 
 
 if __name__ == "__main__":

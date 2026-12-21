@@ -1,236 +1,198 @@
 # PPO
 
-Proximal Policy Optimization (PPO) is an on-policy method: it collects a
-rollout with the current policy, estimates advantages, and makes several
-passes of minibatch updates over that rollout.
-The model follows the CleanRL implementation `ppo_continuous_action.py` with
-one environment: the same networks, hyperparameters, generalized advantage
-estimation, clipped objectives, and learning-rate annealing.
-The observation and reward normalisation, which CleanRL takes from Gymnasium
-wrappers, are two nodes.
+Proximal Policy Optimization collects a rollout with the current policy, estimates generalized advantages, and makes several epochs of clipped minibatch updates over that rollout; the model follows CleanRL's `ppo_continuous_action.py` with one environment.
 
-![PPO on the omnibot benchmark](../assets/examples/rl/ppo_omnibot.svg#only-light)
-![PPO on the omnibot benchmark](../assets/examples/rl/ppo_omnibot-dark.svg#only-dark)
+![PPO on the omnibot benchmark](../assets/examples/rl_ppo/rl_ppo.gif#only-light)
+![PPO on the omnibot benchmark](../assets/examples/rl_ppo/rl_ppo-dark.gif#only-dark)
 
-The figure pairs the phase graph of the training tick, drawn from the compiled
-system, with the record of the run: the return of every episode and its mean
-over the last ten episodes, the share of the last ten episodes that end in the
-goal set, and the episode length.
-The ten epoch phases are drawn as one stacked box.
+## What this example shows
 
-The environment nodes and the episode boundary are described on the
-[overview page](rl.md).
+We train PPO on the omnibot navigation benchmark and show the phase graph, the learning record and the greedy rollout of the trained policy. The policy update happens once per rollout on the tick that follows a full rollout, and its `update_epochs` passes are written as a chain of phases that all hold the same learner node, so the bounded loop is visible in the graph and the tick provably terminates (C2*). The observation and reward normalisation that CleanRL takes from Gymnasium wrappers are two ordinary nodes in the `observe` and `judge` phases.
 
-## Phase graph
+## Where it comes from
 
-```mermaid
-flowchart LR
-    observe([observe]) -->|"Rollout.full"| advantage
-    observe -->|else| act
-    advantage --> epoch_0 --> epoch_1 --> more["..."] --> epoch_last["epoch_{K-1}"] --> act
-    epoch_0 -.->|stop| act
-    epoch_1 -.->|stop| act
-    act --> step --> judge --> collect --> log
-    log -->|"Episode.done"| reset --> rearm --> done([⊥])
-    log -->|else| done
-```
+- J. Schulman, F. Wolski, P. Dhariwal, A. Radford, O. Klimov, "Proximal Policy Optimization Algorithms", arXiv:1707.06347, 2017. [arXiv](https://arxiv.org/abs/1707.06347) - the clipped surrogate objective, the clipped value loss, minibatch epochs and entropy bonus.
+- J. Schulman, P. Moritz, S. Levine, M. Jordan, P. Abbeel, "High-Dimensional Continuous Control Using Generalized Advantage Estimation", arXiv:1506.02438, 2015. [arXiv](https://arxiv.org/abs/1506.02438) - generalized advantage estimation (GAE) over the rollout.
+- S. Huang, R. F. J. Dossa, C. Ye, J. Braga, D. Chakraborty, K. Mehta, J. G. M. Araújo, "CleanRL: High-quality Single-file Implementations of Deep Reinforcement Learning Algorithms", Journal of Machine Learning Research 23(274):1-18, 2022. [JMLR](https://jmlr.org/papers/v23/21-1342.html) - the networks, hyperparameters, update rules and learning-rate annealing, after [ppo_continuous_action.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/ppo_continuous_action.py).
+- A. Raffin, A. Hill, A. Gleave, A. Kanervisto, M. Ernestus, N. Dormann, "Stable-Baselines3: Reliable Reinforcement Learning Implementations", Journal of Machine Learning Research 22(268):1-8, 2021. [JMLR](https://jmlr.org/papers/v22/20-1364.html) - the convention for the normalised action box \([-1, 1]\) mapped to the actuator bounds and for the treatment of the time limit.
+- M. Towers et al., "Gymnasium: A Standard Interface for Reinforcement Learning Environments", arXiv:2407.17032, 2024. [arXiv](https://arxiv.org/abs/2407.17032) - the running mean and variance update of the observation and reward normalisation wrappers, implemented as `RunningMeanStd` in `examples/rl/common/training.py`.
+- A. Bolychev, G. Malaniya, P. Osinenko, "Critic Monotone Envelope for Assisting Reinforcement Learning Agents", SSRN Electronic Journal, 2026. [DOI](https://doi.org/10.2139/ssrn.6899837) - the benchmark `omnibot_goal` and its `Omnibot` dynamics, cost, initial-state distribution, goal and failure sets and time limit, from `calf_envelope/envs/systems.py` and `goal_tasks.py` of [aidagroup/calf-envelope](https://github.com/aidagroup/calf-envelope).
+- The phased-reactive model, the normalizer nodes, the rollout storage, the evaluation and the figures are written for this example.
+
+## Structure
+
+Most ticks take the short route `observe, act, step, judge, collect, log`; the tick that follows a full rollout takes the branch through `advantage` and the `update_epochs` epoch phases before it acts again. The graph below is drawn from the compiled system; the ten epoch phases are collapsed into one stacked box:
+
+![Phase graph of PPO](../assets/examples/rl_ppo/rl_ppo_graph.svg#only-light)
+![Phase graph of PPO](../assets/examples/rl_ppo/rl_ppo_graph-dark.svg#only-dark)
 
 | Phase | Nodes | What happens |
 | --- | --- | --- |
-| `observe` | `ObservationNormalizer` | Running normalisation of the observation |
-| `advantage` | `Advantage` | Bootstrap value and GAE of the rollout |
-| `epoch_k` | `PPOLearner` | One pass over the minibatches |
-| `act` | `Controller` | The policy samples the action |
+| `observe` | `ObservationNormalizer` | Updates the running statistics and normalises the plant observation |
+| `advantage` | `Advantage` | Bootstrap value and GAE over the full rollout |
+| `epoch_k` | `PPOLearner` | One optimisation epoch over the rollout minibatches |
+| `act` | `Controller` | Samples the policy and maps the action to the actuator bounds |
 | `step` | `Plant` | One control period of the plant |
-| `judge` | `Task`, `Episode`, `RewardNormalizer` | Reward, terminal flags, return |
-| `collect` | `Rollout` | The transition goes to the rollout |
-| `log` | `TrainingLog` | Statistics of the last update |
+| `judge` | `Task`, `Episode`, `RewardNormalizer` | Reward, terminal flags, return, normalised reward |
+| `collect` | `Rollout` | The transition goes to the rollout storage; raises `full` at the last step |
+| `log` | `TrainingLog` | Policy loss, value loss, entropy and approximate KL |
 | `reset` | `Plant`, `EpisodeLog` | New initial state, episode record |
-| `rearm` | `Episode` | Counters of the next episode |
+| `rearm` | `Episode` | Counters and `done` of the next episode |
 
-Most ticks take the short route `observe, act, step, judge, collect, log`.
-The tick that follows a full rollout takes the branch
-`advantage, epoch_0, ..., epoch_{K-1}` before it acts, so the policy update
-happens once per `num_steps` ticks and the next action is already sampled
-from the updated policy.
-
-## Nodes
-
-| Node | Reads | Owns |
+| Guard | Condition | Next phase |
 | --- | --- | --- |
-| `ObservationNormalizer` | `Plant.observation` | running mean and variance, normalised `observation` |
-| `Controller` | normalised observation, `PPOLearner.agent` | `raw_action`, `action`, `log_prob`, `value` |
-| `RewardNormalizer` | `Task.reward`, `Episode.done` | running variance of the discounted return, normalised `reward` |
-| `Rollout` | observation, `raw_action`, `log_prob`, `value`, `reward`, `Episode.done` | `storage`, `position`, `full`, `iteration` |
-| `Advantage` | `Rollout.storage`, current observation, `PPOLearner.agent` | `advantages`, `returns` |
-| `PPOLearner` | `Rollout.storage`, `Rollout.iteration`, `advantages`, `returns` | `agent` (policy and value networks), `stop`, loss statistics |
-| `TrainingLog` | loss statistics, `Clock.tick` | `samples` |
+| `rollout-full` | `Rollout.State.full` | `advantage`, then `epoch_0` |
+| `collecting` | else | `act` |
+| `kl-limit` | `PPOLearner.State.stop` in `epoch_k` | `act` |
+| `next-epoch` | else | `epoch_{k+1}` |
+| last epoch | always from `epoch_{K-1}` | `act` |
+| `episode-ended` | `Episode.State.done` | `reset`, then `rearm`, then terminate |
+| `episode-continues` | else | terminate |
 
-The policy works in the normalised action range \([-1, 1]\).
-`Controller` publishes the sample of the policy as `raw_action` and the
-physical command
-\(u = \tfrac{1}{2}(u_{\max} + u_{\min}) + \tfrac{1}{2}(u_{\max} - u_{\min}) \operatorname{clip}(a, -1, 1)\)
-as `action`; the plant reads `action`, and the rollout stores `raw_action`.
+## Steps
 
-`Advantage` computes generalized advantage estimation over the rollout,
+### 1. Environment
+
+The environment is the shared set of nodes in `examples/rl/common/environment.py`: `Plant` integrates one control period of the benchmark under a zero-order hold with \(n\) explicit Euler substeps,
 
 \[
-\delta_t = r_t + \gamma (1 - e_t) V(o_{t+1}) - V(o_t),
-\qquad
-A_t = \delta_t + \gamma \lambda (1 - e_t) A_{t+1},
+x_{j+1} = x_j + \frac{\Delta t}{n} f(x_j, u), \qquad j = 0, \dots, n-1,
 \]
 
-where \(e_t = 1\) when the episode ended at step \(t\), and the value of the
-observation after the last step of the rollout is computed from the current
-observation of the tick.
+and in `reset` draws the next initial state; `Task` evaluates the reward and terminal flags; `Episode` counts steps, accumulates the return and raises `done` on termination or at the time limit; `EpisodeLog` appends one record per episode. Two PPO-specific nodes sit in the environment phases: `ObservationNormalizer` maintains a running mean and variance of the raw observation and clips the normalised value to \([-10, 10]\),
 
-## A bounded loop as a chain of phases
+\[
+\bar o = \operatorname{clip}\!\left(\frac{o - \mu_o}{\sqrt{\sigma_o^2 + 10^{-8}}},\ -10, 10\right),
+\]
 
-PPO makes `update_epochs` passes over the rollout.
-The loop has a fixed bound, and the model writes it as a chain of phases
-that all hold the same `PPOLearner` instance:
+and `RewardNormalizer` divides the raw reward by the running standard deviation of the discounted return (clipped to \([-10, 10]\)) and resets the discounted return when an episode ends; `RunningMeanStd` is the update rule of Gymnasium's normalisation wrappers.
 
-```python
-epoch_phases: list[rg.Phase] = []
-for k in range(config.update_epochs):
-    if k == config.update_epochs - 1:
-        transitions: tuple[rg.Transition, ...] = (rg.Goto("act"),)
-    else:
-        transitions = (
-            rg.If(rg.V(learner.State.stop), "act", name="kl-limit"),
-            rg.Else(f"epoch_{k + 1}", name="next-epoch"),
-        )
-    epoch_phases.append(rg.Phase(f"epoch_{k}", nodes=(learner,), transitions=transitions))
+The result benchmark is omnibot: state \(x = (x, y)\), observation \(o = x\), action the velocity \(u \in [-10, 10]^2\) with \(\Delta t = 0.01\) s and ten substeps of \(\dot x = u\). The running cost is \(c(x, u) = 10 (x^2 + y^2)\), the reward is \(r = -0.0015\,c(x, u)\) and the reward is also penalised by \(-50\) when the state leaves the workspace \([-20, 20]^2\). The goal set is the disc \(\lVert x\rVert \le 0.2\), which terminates the episode with success; the time limit is 2000 steps. Every other benchmark on the [benchmarks page](rl_benchmarks.md) runs with the same nodes and a different dataclass.
+
+### 2. Agent
+
+The network is `PPOAgent` in `examples/rl/common/networks.py`: two 64-unit tanh layers with orthogonal initialisation (std 2 for the hidden layers, 1.0 for the value head and 0.01 for the action head) for the state-value critic and for the mean of a Gaussian policy with a state-independent log-standard-deviation parameter; the value head outputs one scalar. The policy acts in the normalised action box \([-1, 1]\), and `Controller` maps its sample to the physical bound \(u = \tfrac{1}{2}(u_{\max} + u_{\min}) + \tfrac{1}{2}(u_{\max} - u_{\min}) \operatorname{clip}(a, -1, 1)\); the rollout stores the raw action and its log-probability.
+
+### 3. Training
+
+`Rollout` stores `num_steps` transitions of the normalised observation, raw action, log-probability, value, normalised reward and episode-end flag. `Advantage` computes generalized advantage estimation over the rollout,
+
+\[
+\delta_t = r_t + \gamma (1 - e_t) V_\phi(o_{t+1}) - V_\phi(o_t),
+\qquad
+A_t = \delta_t + \gamma \lambda (1 - e_t) A_{t+1},
+\qquad
+R_t = A_t + V_\phi(o_t),
+\]
+
+where \(e_t = 1\) if the episode ended at step \(t\), and \(V_\phi(o_{t+1})\) of the last stored state is computed from the current observation of the tick. Each `PPOLearner` call is one optimisation epoch over the shuffled rollout: it minimises the clipped surrogate
+
+\[
+\rho_t(\theta) = \frac{\pi_\theta(a_t \mid o_t)}{\pi_{\theta_{\mathrm{old}}}(a_t \mid o_t)},
+\qquad
+L^{\mathrm{clip}}(\theta) = -\frac{1}{|B|}\sum_{t \in B} \min\!\left(\rho_t(\theta)\hat A_t,\ \operatorname{clip}(\rho_t(\theta), 1 - \epsilon, 1 + \epsilon)\hat A_t\right),
+\]
+
+where the advantages \(\hat A_t\) are normalised per minibatch, and the clipped value loss
+
+\[
+L^V(\phi) = \frac{1}{2|B|}\sum_{t \in B} \max\!\left(\bigl(V_\phi(o_t) - R_t\bigr)^2,\ \bigl(V_{\phi_{\mathrm{old}}}(o_t) + \operatorname{clip}(V_\phi(o_t) - V_{\phi_{\mathrm{old}}}(o_t), -\epsilon, \epsilon) - R_t\bigr)^2\right).
+\]
+
+The total loss is \(L = L^{\mathrm{clip}} - c_{\mathrm{ent}} \mathcal H + c_{\mathrm{vf}} L^V\), clipped to a global gradient norm of `max_grad_norm`; the learning rate is annealed linearly from \(\eta\) to \(0\) over `num_iterations = total_timesteps // num_steps` rollouts,
+
+\[
+\eta_k = \eta \max\!\left(1 - \frac{k - 1}{N},\ 0\right).
+\]
+
+The key settings of `PPOConfig` (CleanRL names) and of the full run are:
+
+| Setting | CleanRL default | Full run |
+| --- | ---: | ---: |
+| `total_timesteps` / `total_steps` | 1 000 000 | 300 000 |
+| `learning_rate` | \(3 \times 10^{-4}\) | \(3 \times 10^{-4}\) |
+| `num_steps` | 2 048 | 2 048 |
+| `anneal_lr` | true | true |
+| `gamma` | 0.99 | 0.99 |
+| `gae_lambda` | 0.95 | 0.95 |
+| `num_minibatches` | 32 | 32 |
+| `update_epochs` | 10 | 10 |
+| `norm_adv` | true | true |
+| `clip_coef` | 0.2 | 0.2 |
+| `clip_vloss` | true | true |
+| `ent_coef` | 0.0 | 0.0 |
+| `vf_coef` | 0.5 | 0.5 |
+| `max_grad_norm` | 0.5 | 0.5 |
+| `target_kl` | none | none |
+| `seed` | — | 1 |
+
+### 4. What we get
+
+`TrainingLog` records the last update's policy loss, value loss, entropy and approximate KL divergence once per rollout; `EpisodeLog` records the return, length and success of every finished episode. After training, `examples/rl/common/evaluation.py` rolls the deterministic mean of the Gaussian policy, normalised with the frozen running statistics and mapped to the action bounds, on a fresh episode seeded with 0, stores the state trajectory in the JSON log, and the saved run writes the storyboard figure (`rl_ppo.svg`), the structure graph (`rl_ppo_graph.svg`) and the rollout GIF (`rl_ppo.gif`), each with a dark twin.
+
+## Result
+
+Full run on the omnibot benchmark (seed 1, 300 000 ticks), from the command
+
+```bash
+uv run --group torch python -m examples.rl.ppo --benchmark omnibot --total-steps 300000 --seed 1 \
+    --log docs/assets/examples/rl_benchmarks/runs/ppo_omnibot.json
 ```
 
-Each call of `PPOLearner.update` is one epoch: it shuffles the rollout,
-makes one gradient step per minibatch on the clipped surrogate objective
-with the clipped value loss, and publishes the approximate KL divergence.
-The flag `stop` is true when `target_kl` is set and the divergence exceeds
-it; the early exit is then a guarded transition to `act`.
-
-The termination check C2\* does not look inside `update` bodies, so a phase
-cycle that relies on a counter stays unproven.
-The chain needs no proof: the phase graph is acyclic, and the bound
-`update_epochs` is the number of phases.
-See [Tick termination](../concepts/termination.md) and the
-[bounded loop example](compile_checks.md).
-
-## The rollout hands over at the tick boundary
-
-`Rollout` raises `full` in the `collect` phase of the tick that stores the
-last transition.
-The guard of the next tick's `observe` phase reads this flag:
-
-```python
-rg.Phase(
-    "observe",
-    nodes=(observation_normalizer,),
-    transitions=(
-        rg.If(rg.V(rollout.State.full), "advantage", name="rollout-full"),
-        rg.Else("act", name="collecting"),
-    ),
-    is_initial=True,
-),
-```
-
-After the update, the `collect` phase of the same tick sees `full` and starts
-the next rollout at position zero.
-The flag therefore marks exactly one tick per rollout.
-
-## Compile checks
-
-- **C1.** `judge` is scheduled as `Task, Episode, RewardNormalizer`.
-  `Controller`, `Advantage`, and `PPOLearner` exchange the agent network
-  across phases, never inside one.
-- **C3.** The pairs `If(full) / Else`, `If(stop) / Else` in every epoch
-  phase, and `If(Episode.done) / Else` are partitions.
-- **C2\*.** The phase graph is acyclic; with `update_epochs = 10` a tick
-  executes at most 19 phases.
-
-## Run
-
-```sh
-uv run --group torch python -m examples.rl.ppo --benchmark omnibot --total-steps 300000 \
-    --log docs/assets/examples/rl/runs/ppo_omnibot.json --output docs/assets/examples/rl/ppo_omnibot.svg
-```
+![PPO on the omnibot benchmark](../assets/examples/rl_ppo/rl_ppo.svg#only-light)
+![PPO on the omnibot benchmark](../assets/examples/rl_ppo/rl_ppo-dark.svg#only-dark)
 
 ```text
-compile_ok = True, verified = True
-  observe    ObservationNormalizer
-  advantage  Advantage
-  epoch_0    PPOLearner
-  epoch_1    PPOLearner
-  epoch_2    PPOLearner
-  epoch_3    PPOLearner
-  epoch_4    PPOLearner
-  epoch_5    PPOLearner
-  epoch_6    PPOLearner
-  epoch_7    PPOLearner
-  epoch_8    PPOLearner
-  epoch_9    PPOLearner
-  act        Controller
-  step       Plant
-  judge      Task, Episode, RewardNormalizer
-  collect    Rollout
-  log        TrainingLog
-  reset      Plant, EpisodeLog
-  rearm      Episode
-tick    10000 | episodes     5 | mean return (last 10)   -2355.29 |    11.9 s
-tick    20000 | episodes    10 | mean return (last 10)   -2542.44 |    22.3 s
-tick    30000 | episodes    16 | mean return (last 10)   -2120.16 |    32.6 s
-tick    40000 | episodes    22 | mean return (last 10)   -3579.40 |    42.9 s
-tick    50000 | episodes    28 | mean return (last 10)   -3394.07 |    53.5 s
-tick    60000 | episodes    36 | mean return (last 10)   -2829.66 |    63.9 s
-tick    70000 | episodes    42 | mean return (last 10)   -2030.72 |    74.3 s
-tick    80000 | episodes    49 | mean return (last 10)    -307.49 |    84.5 s
-tick    90000 | episodes    63 | mean return (last 10)     -49.24 |    93.9 s
-tick   100000 | episodes    89 | mean return (last 10)     -34.32 |   104.1 s
-tick   110000 | episodes   138 | mean return (last 10)     -46.08 |   114.2 s
-tick   120000 | episodes   177 | mean return (last 10)     -23.66 |   124.2 s
-tick   130000 | episodes   195 | mean return (last 10)     -28.07 |   134.2 s
-tick   140000 | episodes   228 | mean return (last 10)     -25.79 |   144.2 s
-tick   150000 | episodes   288 | mean return (last 10)     -28.77 |   154.0 s
-tick   160000 | episodes   324 | mean return (last 10)     -18.47 |   163.9 s
-tick   170000 | episodes   350 | mean return (last 10)     -25.50 |   173.8 s
-tick   180000 | episodes   399 | mean return (last 10)     -28.72 |   183.2 s
-tick   190000 | episodes   443 | mean return (last 10)     -23.80 |   193.0 s
-tick   200000 | episodes   465 | mean return (last 10)     -22.42 |   202.9 s
-tick   210000 | episodes   523 | mean return (last 10)     -24.16 |   212.9 s
-tick   220000 | episodes   599 | mean return (last 10)     -31.98 |   222.8 s
-tick   230000 | episodes   654 | mean return (last 10)     -28.06 |   232.7 s
-tick   240000 | episodes   729 | mean return (last 10)     -23.19 |   242.6 s
-tick   250000 | episodes   808 | mean return (last 10)     -35.51 |   252.6 s
-tick   260000 | episodes   893 | mean return (last 10)     -21.72 |   261.9 s
-tick   270000 | episodes   993 | mean return (last 10)     -25.82 |   271.6 s
-tick   280000 | episodes  1113 | mean return (last 10)     -26.06 |   281.4 s
-tick   290000 | episodes  1232 | mean return (last 10)     -27.53 |   291.3 s
-tick   300000 | episodes  1360 | mean return (last 10)     -16.20 |   301.1 s
-
 algorithm        = PPO
 benchmark        = omnibot
 seed             = 1
 ticks            = 300000
 episodes         = 1360
-wall time        = 301.1 s (996 ticks/s)
+wall time        = 318.4 s (942 ticks/s)
 return, first 10 = -2542.44
 return, last 10  = -16.20
 success, last 10 = 1.00
+rollout length   = 46
+rollout return   = -6.13
+rollout success  = True
 ```
 
-In 300 000 ticks the mean return of the last ten episodes rises from
-\(-2542\) to \(-16\), and all of the last ten episodes end in the goal
-set.
-The episodes get shorter as the policy improves: the run holds 1360
-episodes, and the last 100 000 ticks hold most of them.
-A tick between two updates runs the six phases from `observe` to `log`, and
-the run takes 301 s on a CPU, 996 ticks per second.
-The figure at the top of the page is the record of this run.
+In 300 000 ticks the mean return of the last ten episodes rises from \(-2542.44\) to \(-16.20\), and all of the last ten episodes end in the goal set; the greedy rollout ends in the goal disc in 46 steps with return \(-6.13\). The episodes get shorter as the policy improves: the run holds 1360 episodes, and the last 100 000 ticks hold most of them. The default smoke run performs one rollout update in 4 096 ticks and is not meant to be compared with this full run.
 
-`--gamma`, `--gae-lambda`, and `--ent-coef` set the discount factor, the
-parameter of the generalized advantage estimate, and the entropy bonus.
+## Run it
 
-??? example "Full source: `examples/rl/ppo.py`"
+The default run is a short smoke run: 4 096 ticks with the default `num_steps = 2048`, so it performs one full rollout update and passes through the episode reset, then evaluates the greedy policy and writes the figure, structure graph and rollout GIF under `--output-dir` (by default `docs/assets/examples/rl_ppo`).
+
+```bash
+uv run --group torch python -m examples.rl.ppo
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--benchmark` | `pendulum` | Benchmark name: `pendulum`, `cartpole`, `two_tank`, `three_wheeled_robot`, `omnibot`, `lunar_lander` or `auv` |
+| `--total-steps` | `4096` | Number of environment steps (ticks); also sets `total_timesteps` |
+| `--seed` | `1` | Seed of the plant, PyTorch, the policy and the minibatch sampler |
+| `--learning-rate` | `0.0003` | Initial Adam learning rate |
+| `--num-steps` | `2048` | Steps collected per rollout |
+| `--anneal-lr`, `--no-anneal-lr` | true | Linear learning-rate annealing |
+| `--gamma` | `0.99` | Discount factor |
+| `--gae-lambda` | `0.95` | GAE parameter \(\lambda\) |
+| `--num-minibatches` | `32` | Minibatches per epoch |
+| `--update-epochs` | `10` | Optimisation epochs per rollout |
+| `--norm-adv`, `--no-norm-adv` | true | Normalise advantages per minibatch |
+| `--clip-coef` | `0.2` | Clipping coefficient \(\epsilon\) of the policy and value losses |
+| `--clip-vloss`, `--no-clip-vloss` | true | Clip the value loss |
+| `--ent-coef` | `0.0` | Entropy bonus coefficient |
+| `--vf-coef` | `0.5` | Value-loss coefficient |
+| `--max-grad-norm` | `0.5` | Global gradient-norm clip |
+| `--target-kl` | none | Optional early-exit threshold of the approximate KL |
+| `--report-every` | `10_000` | Ticks between printed running returns |
+| `--output-dir` | `docs/assets/examples/rl_ppo` | Directory of the figure, structure graph and rollout GIF |
+| `--log` | none | Write the episode records and the rollout trajectory to this JSON file |
+
+## Source code
+
+??? example "examples/rl/ppo.py"
 
     ```python
     --8<-- "examples/rl/ppo.py"

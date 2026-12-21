@@ -4,7 +4,7 @@ A :class:`Benchmark` holds everything that is specific to one control problem:
 the right-hand side of the dynamics, the running cost, the observation map,
 the distribution of initial states, the action bounds, and the terminal
 conditions.  It contains no Regelum code.  The Regelum nodes in
-``examples.rl.environment`` (``Plant``, ``Task``, ``Episode``) are generic and
+``examples.rl.common.environment`` (``Plant``, ``Task``, ``Episode``) are generic and
 take a benchmark as a constructor argument.
 
 The episode protocol follows the CALF benchmark suite: the plant is the

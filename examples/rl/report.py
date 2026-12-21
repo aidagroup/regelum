@@ -1,207 +1,137 @@
-"""Learning curves and the results table of the saved training runs.
+"""Results table, learning curves, structure graphs, rollout GIFs and gallery.
 
-    uv run python -m examples.rl.report
+    uv run --group torch --group jax python -m examples.rl.report
 
-reads every ``*.json`` run in ``docs/assets/examples/rl/runs`` and writes
+reads every ``*.json`` run in ``docs/assets/examples/rl_benchmarks/runs`` and writes
 
-* ``docs/assets/examples/rl/benchmarks.svg`` (and its dark twin): one panel per
-  benchmark with the learning curve of every algorithm, and a matrix with the
-  share of the last ten episodes that ended in the goal set;
-* ``docs/assets/examples/rl/results.md``: the table of the runs.
+* ``rl_benchmarks/results.md`` and ``rl_benchmarks/rl_benchmarks.svg`` (light and dark):
+  the table of the runs and the learning curves with the success matrix;
+* ``rl_benchmarks/rl_benchmarks.gif`` (light and dark): a grid of the seven benchmarks,
+  each showing the greedy rollout of the algorithm with the best last-10 success;
+* the per-page assets in ``rl_td3/``, ``rl_sac/`` and ``rl_ppo/``: the storyboard figure,
+  the structure graph from the compiled system, and the rollout GIF of the run.
 
-The module reads the JSON files only, so it runs without ``torch`` and ``jax``.
+The figures that draw a phase graph build the compiled system of the algorithm, so the
+full report needs the ``torch`` and ``jax`` dependency groups; ``--help`` and reading the
+JSON files alone do not.
 """
 
 from __future__ import annotations
 
-import argparse
+import importlib
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-import numpy as np
-from matplotlib.patches import Rectangle
+from examples.rl.common import figures, render
+from examples.rl.common.training import TrainingResult, load_result
+from examples.utils import cli, figstyle
 
-from examples.rl.training import TrainingResult, load_result, rolling_mean
-from examples.utils import figstyle
-
-if TYPE_CHECKING:
-    from matplotlib.axes import Axes
-    from matplotlib.figure import Figure
-
-BENCHMARKS = {
-    "pendulum": "Pendulum",
-    "cartpole": "Cart-pole",
-    "two_tank": "Two tanks",
-    "three_wheeled_robot": "Three-wheeled robot",
-    "omnibot": "Omnibot",
-    "lunar_lander": "Lunar lander",
-    "auv": "Underwater vehicle",
-}
-SHORT = {
-    "pendulum": "Pendulum",
-    "cartpole": "Cart-pole",
-    "two_tank": "Two tanks",
-    "three_wheeled_robot": "Robot",
-    "omnibot": "Omnibot",
-    "lunar_lander": "Lander",
-    "auv": "Vehicle",
-}
-ALGORITHMS = ("TD3", "SAC", "PPO")
-WINDOW = 10
-
-Runs = dict[tuple[str, str], TrainingResult]
+PAGE_RUNS = (
+    ("rl_td3", "rl_td3", "TD3", "pendulum", "td3"),
+    ("rl_td3", "rl_td3_jax", "TD3-JAX", "pendulum", "td3_jax"),
+    ("rl_sac", "rl_sac", "SAC", "pendulum", "sac"),
+    ("rl_ppo", "rl_ppo", "PPO", "omnibot", "ppo"),
+)
 
 
-def load_runs(runs_dir: Path) -> Runs:
+def load_runs(runs_dir: Path) -> figures.Runs:
     """Read every run file in ``runs_dir``, keyed by ``(benchmark, algorithm)``."""
-    runs: Runs = {}
-    for path in sorted(runs_dir.glob("*.json")):
+    runs: figures.Runs = {}
+    for path in sorted(Path(runs_dir).glob("*.json")):
         run = load_result(path)
         runs[(run.benchmark, run.algorithm)] = run
     return runs
 
 
-def curve(run: TrainingResult, window: int = WINDOW) -> tuple[np.ndarray, np.ndarray]:
-    """Thousand ticks at the end of every episode and the rolling mean of the return."""
-    ticks = np.array([episode.tick for episode in run.episodes], dtype=float) / 1000.0
-    returns = np.array([episode.episode_return for episode in run.episodes], dtype=float)
-    return ticks, rolling_mean(returns, window)
-
-
-def _success_matrix(ax: Axes, runs: Runs) -> None:
-    """Benchmarks by algorithms: success rate of the last ``WINDOW`` episodes."""
-    th = figstyle.theme()
-    names = list(BENCHMARKS)
-    ax.set_xlim(-2.75, len(ALGORITHMS) - 0.5)
-    ax.set_ylim(len(names) - 0.5, -1.25)
-    ax.axis("off")
-    for column, algorithm in enumerate(ALGORITHMS):
-        ax.text(column, -0.85, algorithm, ha="center", va="center", fontsize=7.0, color=th.ink2)
-    for row, benchmark in enumerate(names):
-        ax.text(-0.62, row, SHORT[benchmark], ha="right", va="center", fontsize=7.0, color=th.ink2)
-        for column, algorithm in enumerate(ALGORITHMS):
-            run = runs.get((benchmark, algorithm))
-            if run is None:
-                continue
-            rate = run.success_rate(WINDOW)
-            ax.add_patch(
-                Rectangle(
-                    (column - 0.46, row - 0.42),
-                    0.92,
-                    0.84,
-                    facecolor=figstyle.tint(th.series[0], 0.08 + 0.72 * rate),
-                    edgecolor="none",
-                )
-            )
-            ax.text(
-                column,
-                row,
-                f"{rate:.1f}",
-                ha="center",
-                va="center",
-                fontsize=7.0,
-                color="#ffffff" if rate > 0.75 else th.ink,
-            )
-    ax.set_title("Success rate", fontsize=8.5)
-
-
-def draw(runs: Runs) -> Figure:
-    """Small multiples of the learning curves and the success matrix."""
-    th = figstyle.theme()
-    colors = dict(zip(ALGORITHMS, th.series[:3], strict=True))
-    fig, axes = figstyle.figure(7.2, 4.5, 2, 4)
-    panels = list(axes.flat)
-    for ax, (benchmark, name) in zip(panels, BENCHMARKS.items(), strict=False):
-        for algorithm in ALGORITHMS:
-            run = runs.get((benchmark, algorithm))
-            if run is None or not run.episodes:
-                continue
-            ticks, returns = curve(run)
-            ax.plot(ticks, returns, color=colors[algorithm], linewidth=1.3, label=algorithm)
-            ax.plot(
-                ticks[-1:],
-                returns[-1:],
-                marker="o",
-                markersize=3.8,
-                color=colors[algorithm],
-                markeredgecolor=th.surface,
-                markeredgewidth=0.9,
-                zorder=5,
-                clip_on=False,
-            )
-        ax.set_title(name, fontsize=8.5)
-        ax.set_xlim(left=0.0)
-        ax.margins(y=0.08)
-        ax.locator_params(axis="y", nbins=4)
-        ax.locator_params(axis="x", nbins=4)
-        ax.ticklabel_format(axis="y", style="plain")
-        ax.tick_params(labelsize=7.0)
-    for ax in panels[4:7]:
-        ax.set_xlabel("thousand ticks", fontsize=7.5)
-    handles, labels = panels[0].get_legend_handles_labels()
-    fig.legend(
-        handles,
-        labels,
-        loc="outside upper left",
-        ncol=len(labels),
-        title=f"Mean return of the last {WINDOW} episodes",
-        title_fontproperties={"weight": "semibold", "size": 9.5},
-        alignment="left",
-        columnspacing=1.6,
-        borderaxespad=0.8,
-    )
-    _success_matrix(panels[7], runs)
-    return fig
-
-
-def table(runs: Runs) -> str:
+def table(runs: figures.Runs) -> str:
     """Markdown table with one row per run."""
     lines = [
         "| Benchmark | Algorithm | Ticks | Episodes | Return, first 10 | Return, last 10 "
         "| Success, last 10 | Wall time, s | Ticks per second |",
         "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
-    for benchmark, name in BENCHMARKS.items():
-        for algorithm in ALGORITHMS:
+    for benchmark, name in figures.BENCHMARKS.items():
+        for algorithm in figures.ALGORITHMS:
             run = runs.get((benchmark, algorithm))
             if run is None:
                 continue
             lines.append(
                 f"| {name} | {algorithm} | {run.total_steps:,} | {len(run.episodes)} "
-                f"| {run.mean_return(first=WINDOW):.1f} | {run.mean_return(last=WINDOW):.1f} "
-                f"| {run.success_rate(WINDOW):.1f} | {run.wall_time:.0f} "
+                f"| {run.mean_return(first=figures.WINDOW):.1f} "
+                f"| {run.mean_return(last=figures.WINDOW):.1f} "
+                f"| {run.success_rate(figures.WINDOW):.1f} | {run.wall_time:.0f} "
                 f"| {run.ticks_per_second:.0f} |"
             )
     return "\n".join(lines) + "\n"
 
 
+def _best_run(runs: figures.Runs, benchmark: str) -> TrainingResult | None:
+    candidates = [
+        runs[(benchmark, algorithm)]
+        for algorithm in figures.ALGORITHMS
+        if (benchmark, algorithm) in runs and runs[(benchmark, algorithm)].rollout is not None
+    ]
+    if not candidates:
+        return None
+    return max(
+        candidates,
+        key=lambda run: (run.success_rate(figures.WINDOW), run.mean_return(last=figures.WINDOW)),
+    )
+
+
+def _save_pages(assets_dir: Path, runs: figures.Runs) -> list[Path]:
+    written: list[Path] = []
+    for page_dir, page, algorithm, benchmark, module_name in PAGE_RUNS:
+        run = runs.get((benchmark, algorithm))
+        if run is None:
+            print(f"missing run: {algorithm} on {benchmark}")
+            continue
+        module = importlib.import_module(f"examples.rl.{module_name}")
+        system = module.build_system(benchmark, seed=run.seed)
+        written += figures.save_run(
+            system, run, assets_dir / page_dir, page=page, algorithm=algorithm
+        )
+    return written
+
+
+def _save_gallery(assets_dir: Path, runs: figures.Runs) -> list[Path]:
+    panels = []
+    for benchmark in figures.BENCHMARKS:
+        run = _best_run(runs, benchmark)
+        if run is None:
+            print(f"no rollout for benchmark: {benchmark}")
+            continue
+        label = f"{figures.BENCHMARKS[benchmark]} \u00b7 {run.algorithm}"
+        panels.append(render.panel_for(run, label))
+    if not panels:
+        return []
+    target = assets_dir / "rl_benchmarks" / "rl_benchmarks.gif"
+    return render.render_gallery_gif(panels, str(target))
+
+
+@dataclass(frozen=True)
+class Options:
+    """Rebuild the results table, figures and GIFs from the saved runs."""
+
+    runs: Path = Path("docs/assets/examples/rl_benchmarks/runs")
+    """Directory with the JSON files written by --log."""
+    assets_dir: Path = Path("docs/assets/examples")
+    """Root directory of the per-page assets; rl_td3, rl_sac, rl_ppo and rl_benchmarks go below it."""
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument(
-        "--runs",
-        type=Path,
-        default=Path("docs/assets/examples/rl/runs"),
-        help="directory with the JSON files written by --log",
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=Path("docs/assets/examples/rl/benchmarks.svg"),
-        help="figure with the learning curves (a dark twin is written beside it)",
-    )
-    parser.add_argument(
-        "--table",
-        type=Path,
-        default=Path("docs/assets/examples/rl/results.md"),
-        help="Markdown table of the runs",
-    )
-    args = parser.parse_args()
-    runs = load_runs(args.runs)
-    written = figstyle.save(lambda: draw(runs), args.output)
-    args.table.parent.mkdir(parents=True, exist_ok=True)
-    args.table.write_text(table(runs))
-    print("figure -> " + ", ".join(str(path) for path in written))
-    print(f"table  -> {args.table}")
+    options = cli.parse(Options)
+    runs = load_runs(options.runs)
+    benchmarks_dir = options.assets_dir / "rl_benchmarks"
+    benchmarks_dir.mkdir(parents=True, exist_ok=True)
+    written = figstyle.save(lambda: figures.draw_report(runs), benchmarks_dir / "rl_benchmarks.svg")
+    (benchmarks_dir / "results.md").write_text(table(runs))
+    written.append(benchmarks_dir / "results.md")
+    written += _save_pages(options.assets_dir, runs)
+    written += _save_gallery(options.assets_dir, runs)
+    print("wrote:")
+    for path in written:
+        print(f"  {path}")
 
 
 if __name__ == "__main__":

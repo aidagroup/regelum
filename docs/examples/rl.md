@@ -1,140 +1,25 @@
 # Reinforcement Learning on Regelum
 
-The package `examples/rl` writes reinforcement-learning training loops as
-phased reactive systems.
-The plant, the controller, the critic and actor updates, the replay buffer,
-and the loggers are nodes.
-An environment step, a training step, and the episode boundary are phases
-with guarded transitions.
-One tick is one environment step, and `system.run(n)` is the whole training
-loop.
+The package `examples/rl` writes reinforcement-learning training loops as phased reactive systems: one tick is one environment step, and `system.run(n)` is the training loop.
 
-The algorithms are ported from two reference libraries.
-The networks, the hyperparameters, and the update rules follow the
-single-file implementations of [CleanRL](https://github.com/vwxyzjn/cleanrl).
-The conventions for action scaling and for the treatment of the time limit
-(the off-policy learners bootstrap through a truncation and stop at a
-termination) follow [Stable-Baselines3](https://github.com/DLR-RM/stable-baselines3).
-The control problems are the seven benchmarks of the CALF papers.
+![Greedy rollouts of the trained policies on the seven benchmarks](../assets/examples/rl_benchmarks/rl_benchmarks.gif#only-light)
+![Greedy rollouts of the trained policies on the seven benchmarks](../assets/examples/rl_benchmarks/rl_benchmarks-dark.gif#only-dark)
 
-![Learning curves of TD3, SAC and PPO on the seven benchmarks](../assets/examples/rl/benchmarks.svg#only-light)
-![Learning curves of TD3, SAC and PPO on the seven benchmarks](../assets/examples/rl/benchmarks-dark.svg#only-dark)
+## What this example shows
 
-The figure shows the short training runs of the three algorithms on the seven
-benchmarks; the [benchmark page](rl_benchmarks.md) lists the numbers.
+We train TD3, SAC and PPO on the seven goal-reaching control problems of the Critic Monotone Envelope benchmark suite and record the result of every run. The plant, the task, the episode boundary, the replay buffer, the networks, the learner steps and the logger are nodes, and the guarded branches between them — warm-up or learning, critic-only or delayed actor update, rollout or update — are phases that the compiler proves exhaustive and terminating. One tick is one environment step; an episode boundary is a guarded branch to two ephemeral phases, so the training loop is the runtime itself.
 
-| Page | Content |
-| --- | --- |
-| this page | The environment as nodes, the episode boundary as phases, how to run |
-| [TD3](rl_td3.md) | Twin Delayed DDPG in PyTorch and in JAX; delayed policy update as a guarded branch |
-| [SAC](rl_sac.md) | Soft Actor-Critic; the policy and temperature updates alternate in a chain of phases |
-| [PPO](rl_ppo.md) | Proximal Policy Optimization; the update epochs are a bounded loop unrolled into phases |
-| [Benchmarks](rl_benchmarks.md) | The seven control problems and the results of the short training runs |
+## Where it comes from
 
-## Install and run
+- S. Huang, R. F. J. Dossa, C. Ye, J. Braga, D. Chakraborty, K. Mehta, J. G. M. Araújo, "CleanRL: High-quality Single-file Implementations of Deep Reinforcement Learning Algorithms", Journal of Machine Learning Research 23(274):1-18, 2022. [JMLR](https://jmlr.org/papers/v23/21-1342.html) - the single-file implementations whose networks, hyperparameters and update rules are followed; exact files [td3_continuous_action.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/td3_continuous_action.py), [td3_continuous_action_jax.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/td3_continuous_action_jax.py), [sac_continuous_action.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/sac_continuous_action.py) and [ppo_continuous_action.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/ppo_continuous_action.py).
+- A. Raffin, A. Hill, A. Gleave, A. Kanervisto, M. Ernestus, N. Dormann, "Stable-Baselines3: Reliable Reinforcement Learning Implementations", Journal of Machine Learning Research 22(268):1-8, 2021. [JMLR](https://jmlr.org/papers/v22/20-1364.html) - the convention for the normalised action box and entropy target (SAC) and for bootstrapping through the time limit: the replay buffer stores `terminated`, not `truncated`.
+- A. Bolychev, G. Malaniya, P. Osinenko, "Critic Monotone Envelope for Assisting Reinforcement Learning Agents", SSRN Electronic Journal, 2026. [DOI](https://doi.org/10.2139/ssrn.6899837) - the seven benchmark tasks, their dynamics, costs, initial states, goal and failure sets and time limits. The implementation is in [aidagroup/calf-envelope](https://github.com/aidagroup/calf-envelope) under `calf_envelope/envs/`; the nominal policies of that package are not part of these examples.
+- M. Towers et al., "Gymnasium: A Standard Interface for Reinforcement Learning Environments", arXiv:2407.17032, 2024. [arXiv](https://arxiv.org/abs/2407.17032) - the form of the pendulum observation and reward, and the running mean and variance update of Gymnasium's observation and reward normalisation wrappers used by PPO.
+- The phased-reactive formulation, the nodes `Plant`, `Task`, `Episode`, `EpisodeLog`, `ReplayBuffer` and `BatchSampler`, the learner nodes and their wiring are written for this example; no hardware results are reported.
 
-PyTorch and JAX are optional dependency groups of the repository.
-The Regelum library itself imports neither.
+## Structure
 
-```sh
-uv run --group torch python -m examples.rl.td3 --benchmark pendulum --total-steps 100000 --learning-starts 5000
-uv run --group torch python -m examples.rl.sac --benchmark pendulum --total-steps 100000
-uv run --group torch python -m examples.rl.ppo --benchmark omnibot --total-steps 300000
-uv run --group jax   python -m examples.rl.td3_jax --benchmark pendulum --total-steps 100000 --learning-starts 5000
-```
-
-Every command prints the compile status and the node schedule of each phase,
-then the mean episode return every 10 000 ticks, and a summary.
-`--benchmark` selects one of `pendulum`, `cartpole`, `two_tank`,
-`three_wheeled_robot`, `omnibot`, `lunar_lander`, `auv`.
-`--log FILE.json` writes the episode records.
-`--output FILE.svg` writes the figure of the run: the phase graph of the
-training tick, drawn from the compiled system, beside the learning record.
-A dark twin `FILE-dark.svg` is written with it, and the documentation shows
-the twin that matches the colour scheme of the reader.
-
-Two helper modules work on the saved records and need neither PyTorch nor JAX:
-
-```sh
-uv run python -m examples.rl.figure docs/assets/examples/rl/runs/td3_pendulum.json --output td3_pendulum.svg
-uv run python -m examples.rl.report
-```
-
-`examples.rl.figure` redraws the figure of one run, and `examples.rl.report`
-draws the learning curves of all saved runs and writes the results table.
-
-## The environment is three nodes
-
-A Gymnasium environment is one object with the methods `reset()` and
-`step()`, and the training script decides when to call which.
-Here the environment is three nodes with declared reads, and the decision
-"step or reset" is a guarded transition that the compiler checks.
-
-| Node | Phase | Role | State it owns |
-| --- | --- | --- | --- |
-| `Plant` | `step`, `reset` | One control period of the plant \(x^+ = F(x, u)\); a fresh initial state at the episode boundary | `state`, `observation`, `previous_state`, `previous_observation`, `applied_action` |
-| `Task` | `judge` | Reward and terminal flags of the transition of this tick | `reward`, `terminated`, `success` |
-| `Episode` | `judge`, `rearm` | Step counter, return, time limit, and the flag `done`; opens the next episode | `index`, `step`, `episode_return`, `truncated`, `done` |
-| `EpisodeLog` | `reset` | One record per finished episode | `episodes` |
-
-The physics of a control problem is a `Benchmark` object in plain numpy:
-right-hand side \(f(x, u)\), running cost \(c(x, u)\), observation map,
-initial-state distribution, action bounds, goal set, and failure set.
-The nodes are generic and take the benchmark as a constructor argument.
-
-The plant is the continuous-time system \(\dot x = f(x, u)\) under a
-zero-order hold of length \(\Delta t\).
-One control period is integrated by \(n\) explicit Euler sub-steps,
-
-\[
-x_{j+1} = x_j + \frac{\Delta t}{n} f(x_j, u), \qquad j = 0, \dots, n - 1 ,
-\]
-
-which is the scheme of the CALF benchmark suite.
-The reward of a transition \((x, u, x^+)\) is
-
-\[
-r = -\rho\, c(x, u) + b \cdot [x^+ \in \mathcal G] - p \cdot [x^+ \notin \mathcal W],
-\]
-
-with the reward scale \(\rho\), the goal set \(\mathcal G\) with bonus \(b\),
-and the workspace \(\mathcal W\) with failure penalty \(p\).
-The episode terminates when the state enters the goal set or leaves the
-workspace, and it is truncated at the time limit.
-
-### One owner for the plant state
-
-A state variable has exactly one owner.
-The plant state is written in two situations, by the dynamics and by the
-reset, so both writes come from the same node.
-The `Plant` instance is listed in two phases, and its `update` selects the
-branch by the flag `Episode.State.done`:
-
-```python
-class Plant(rg.Node):
-    class Inputs(rg.NodeInputs):
-        action: np.ndarray  # connected by the algorithm to its controller
-        done: bool = rg.src(lambda: Episode.State.done)
-
-    def update(self, inputs: Inputs, state: State) -> State:
-        benchmark = self.benchmark
-        if inputs.done:  # reset phase: open a new episode
-            x0 = benchmark.sample_initial_state(self.rng)
-            ...
-        action = benchmark.clip_action(inputs.action)
-        x_next = benchmark.integrate(state.state, action)
-        ...
-```
-
-`Episode` is not a member of the phases `step` and `reset`, so the read of
-`Episode.State.done` takes the committed value and adds no edge to the
-dependency graph of these phases.
-In the `step` phase the flag is false, because the `rearm` phase of the
-previous episode cleared it.
-In the `reset` phase the flag is true, because the guard that leads there
-requires it.
-
-### The episode boundary is a guarded branch
+A training system runs the pattern of the graph below once per tick: `step` integrates the plant, `judge` evaluates the task and updates the episode counters, the algorithm's own phases store transitions and update the learners, and `log` closes the tick.
 
 ```mermaid
 flowchart LR
@@ -144,93 +29,105 @@ flowchart LR
     rearm --> done
 ```
 
-```python
-transitions = (
-    rg.If(rg.V(episode.State.done), "reset", name="episode-ended"),
-    rg.Else(rg.terminate, name="episode-continues"),
-)
-phases = (
-    rg.Phase("reset", nodes=(plant, episode_log), transitions=(rg.Goto("rearm"),)),
-    rg.Phase("rearm", nodes=(episode,), transitions=(rg.Goto(rg.terminate),)),
-)
+The environment is three nodes, shared by every algorithm in `examples/rl/common/environment.py`:
+
+| Node | Phases | What it does | State |
+| --- | --- | --- | --- |
+| `Plant` | `step`, `reset` | One control period \(x^+ = F(x, u)\); a fresh initial state at the episode boundary | `state`, `observation`, `previous_state`, `previous_observation`, `applied_action` |
+| `Task` | `judge` | Reward and terminal flags of the transition of this tick | `reward`, `terminated`, `success` |
+| `Episode` | `judge`, `rearm` | Step counter, return, time limit, and the flag `done` | `index`, `step`, `episode_return`, `truncated`, `done` |
+| `EpisodeLog` | `reset` | One record per finished episode | `episodes` |
+
+The episode boundary is the guarded branch `Episode.done -> reset -> rearm` returned by `episode_boundary`:
+
+| Guard | Condition | Next phase |
+| --- | --- | --- |
+| `episode-ended` | `Episode.done` | `reset`, then `rearm`, then terminate |
+| `episode-continues` | else | terminate |
+
+In `reset`, `Plant` draws the next initial state and `EpisodeLog` appends the record of the episode that ended; in `rearm`, `Episode` increments the index, clears the counters and lowers `done`.
+
+## The seven benchmarks
+
+A benchmark is a frozen dataclass of plain numpy in `examples/rl/benchmarks/`: right-hand side \(f(x, u)\), running cost \(c(x, u)\), observation map, initial-state distribution, action bounds, goal set \(\mathcal G\) and failure set. The nodes are generic and take the benchmark as a constructor argument; `--benchmark NAME` selects it on the command line.
+
+| `--benchmark` | Plant | State | Action | Goal set | Source |
+| --- | --- | --- | --- | --- | --- |
+| [`pendulum`](rl_benchmarks.md#the-seven-environments) | Quanser-like rod pendulum with a weak motor | angle, angular velocity | torque, \(\lvert u\rvert \le 0.1\) N m | upright within 0.1 rad and slower than 0.5 rad/s | Critic Monotone Envelope, `Pendulum` and `pendulum_goal` |
+| [`cartpole`](rl_benchmarks.md#the-seven-environments) | Cart with a jointed pole | cart position and velocity, pole angle and angular velocity | horizontal force, \(\lvert u\rvert \le 10\) N | observation within \((0.3, 0.3, 0.05, 0.05, 0.05)\) of the upright rest | Critic Monotone Envelope, `CartPoleSwingup` and `cartpole_goal` |
+| [`two_tank`](rl_benchmarks.md#the-seven-environments) | Two coupled tanks with one inflow pump | two levels | inflow, \(u \in [0, 1]\) | both levels within 0.05 of 0.4 | Critic Monotone Envelope, `TwoTank` and `twotank_goal` |
+| [`three_wheeled_robot`](rl_benchmarks.md#the-seven-environments) | Constant-speed robot catching a drifting treasure in the unit square | robot pose, treasure position, radius and velocity | turn rate, \(\lvert u\rvert \le \pi\) | exit \((0, 0.5)\) within 0.05 | Critic Monotone Envelope, `RobotNavCatch` |
+| [`omnibot`](rl_benchmarks.md#the-seven-environments) | Omnidirectional kinematic point | position | velocity, \(u \in [-10, 10]^2\) | disc of radius 0.2 around the origin | Critic Monotone Envelope, `Omnibot` and `omnibot_goal` |
+| [`lunar_lander`](rl_benchmarks.md#the-seven-environments) | Planar lander with two supports | position, attitude, linear and angular velocity | lateral force \(\lvert F_l\rvert \le 30\), thrust \(\lvert F_t\rvert \le 25\) | both supports on the ground, \(y > 0\), \(\lvert\operatorname{wrap}(\theta)\rvert \le 0.2\) | Critic Monotone Envelope, `LunarLander` and `lander_goal` |
+| [`auv`](rl_benchmarks.md#the-seven-environments) | Planar underwater vehicle with a contaminated zone | position, attitude, linear and angular velocity | body-frame thrusts in \([-1, 1] \times [-0.5, 0.5]\) | hole in the surface, \(\lvert x\rvert \le 0.4\), \(y \ge 4\) | Critic Monotone Envelope, `AUV` and `auv_goal` |
+
+The [benchmarks page](rl_benchmarks.md) describes the seven problems in detail and holds the results table, learning curves and the gallery of the trained policies.
+
+## Shared modules
+
+| Module | Content |
+| --- | --- |
+| `examples/rl/common/environment.py` | `Plant`, `Task`, `Episode`, `EpisodeLog`, `EpisodeRecord`, `episode_boundary` |
+| `examples/rl/common/replay.py` | `ReplayStorage`, `Batch`, `ReplayBuffer`, `BatchSampler`, `RolloutStorage` |
+| `examples/rl/common/networks.py` | the PyTorch networks of TD3, SAC and PPO, `polyak_update`, `layer_init` |
+| `examples/rl/common/networks_jax.py` | the Flax networks and jitted critic and actor steps of TD3-JAX |
+| `examples/rl/common/training.py` | `train`, `TrainingResult`, the JSON log, the summary, `RunningMeanStd` |
+| `examples/rl/common/evaluation.py` | the greedy rollout of a trained policy on a fresh seeded episode |
+| `examples/rl/common/figures.py` | the training storyboard, the learning-curve report figure, the saved run assets |
+| `examples/rl/common/render.py` | one drawing per benchmark and the rollout GIF scenes |
+| `examples/rl/benchmarks/` | the seven control problems in plain numpy, unchanged in dynamics |
+| `examples/rl/{td3,td3_jax,sac,ppo}.py` | one algorithm each: its nodes, `build_system`, `Options` and `main` |
+| `examples/rl/report.py` | the results table, learning curves, structure graphs, rollout GIFs and gallery |
+
+## Run it
+
+PyTorch and JAX are optional dependency groups of the repository; the Regelum core imports neither. The default run of each algorithm is a short smoke run under three minutes on a CPU; the full commands behind the results are on the algorithm pages.
+
+```bash
+uv run --group torch python -m examples.rl.td3 --output-dir /tmp/rl-out
+uv run --group jax python -m examples.rl.td3_jax --output-dir /tmp/rl-out
+uv run --group torch python -m examples.rl.sac --output-dir /tmp/rl-out
+uv run --group torch python -m examples.rl.ppo --output-dir /tmp/rl-out
 ```
 
-The helper `episode_boundary(plant, episode, episode_log)` returns these
-transitions and phases, and every algorithm appends them to its own phases.
-In `reset`, `EpisodeLog` records the return and the length of the episode
-that ended and `Plant` draws the next initial state.
-In `rearm`, `Episode` sees its own flag `done`, clears the counters, and
-increments the episode index.
-The next tick starts in the new episode.
+Every module prints the compile status and the phase schedules, the mean episode return while training, the summary and the greedy rollout at the end. `--output-dir DIR` writes `<page>.svg`, `<page>_graph.svg` and `<page>.gif` with their dark twins; `--log FILE.json` saves the episode records and the rollout trajectory. To rebuild all figures and the table from the saved runs:
 
-### One open port
-
-`Plant.Inputs.action` has no source in the class declaration.
-Each algorithm has its own controller node and connects it after
-instantiation:
-
-```python
-rg.port(plant.Inputs.action).connect(controller.State.action)
+```bash
+uv run --group torch --group jax python -m examples.rl.report
 ```
 
-The replay buffer needs no such connection.
-It reads `Plant.State.previous_observation` (the observation the controller
-acted on), `Plant.State.applied_action`, `Task.State.reward`,
-`Plant.State.observation`, and `Task.State.terminated`.
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--benchmark` | `pendulum` | One of the seven benchmark names |
+| `--total-steps` | short (algorithm page) | Number of environment steps (ticks) |
+| `--seed` | `1` | Seed of the plant, the numerical library and the samplers |
+| `--learning-starts` | shortened for the smoke run (TD3, TD3-JAX, SAC) | Tick from which updates run; CleanRL defaults stay in `TD3Config` and `SACConfig` |
+| `--output-dir` | `docs/assets/examples/<page>` | Where the figure, the structure graph and the rollout GIF are written |
+| `--log` | none | Write the episode records and the rollout trajectory to this JSON file |
+| `--report-every` | `10_000` | Print the running return every this many ticks |
 
-## What the compiler verifies
+## Source code
 
-Every training system of this package compiles in the default strict mode
-with `compile_report.ok` and `compile_report.verified` both true.
-
-- **C1 (acyclic reads within a phase).**
-  The order inside a phase comes from the declared reads:
-  `Task` before `Episode` in `judge`, `BatchSampler` before `QLearner` in
-  `learn`, `PolicyLearner` before `PolicyTarget` in `improve`.
-  A learner that read a network which is updated later in the same phase
-  would be reported as a cycle.
-  SAC has such a mutual read between the policy and the entropy coefficient;
-  the [SAC page](rl_sac.md) shows how phases resolve it.
-- **C3 (guards form a partition).**
-  All guards are symbolic expressions over Boolean state variables
-  (`ReplayBuffer.warm`, `QLearner.policy_due`, `Rollout.full`,
-  `PPOLearner.stop`, `Episode.done`), written as `rg.If` / `rg.Else` pairs.
-  The compiler proves with the SMT solver that exactly one transition is
-  enabled after every phase.
-- **C2\* (tick termination).**
-  The phase graphs are acyclic.
-  Bounded loops, namely the update epochs of PPO and the compensating policy
-  steps of SAC, are chains of phases that hold the same node instance, so the
-  number of phases of a tick has a fixed bound that is visible in the graph.
-
-## Long runs
-
-A training run has hundreds of thousands of ticks.
-The systems are built with `history_limit=0`, so the runtime keeps no step
-records and the memory of a run is that of the replay buffer and the
-networks.
-See [Step history](../concepts/compilation.md#step-history).
-
-??? example "Full source: `examples/rl/environment.py`"
+??? example "examples/rl/common/environment.py"
 
     ```python
-    --8<-- "examples/rl/environment.py"
+    --8<-- "examples/rl/common/environment.py"
     ```
 
-??? example "Full source: `examples/rl/benchmarks/base.py`"
+??? example "examples/rl/common/replay.py"
 
     ```python
-    --8<-- "examples/rl/benchmarks/base.py"
+    --8<-- "examples/rl/common/replay.py"
     ```
 
-??? example "Full source: `examples/rl/replay.py`"
+??? example "examples/rl/common/training.py"
 
     ```python
-    --8<-- "examples/rl/replay.py"
+    --8<-- "examples/rl/common/training.py"
     ```
 
-??? example "Full source: `examples/rl/training.py`"
+??? example "examples/rl/common/evaluation.py"
 
     ```python
-    --8<-- "examples/rl/training.py"
+    --8<-- "examples/rl/common/evaluation.py"
     ```

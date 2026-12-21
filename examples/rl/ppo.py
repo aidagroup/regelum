@@ -7,27 +7,19 @@ and reward normalisation that CleanRL takes from Gymnasium wrappers are the
 nodes ``ObservationNormalizer`` and ``RewardNormalizer``.  One tick is one
 environment step.
 
+Steps (the sections of this file and of the documentation page):
+
+1. Environment - ``Plant``, ``Task``, ``Episode``, ``EpisodeLog`` (shared) and the normalizers
+2. Agent       - ``Agent`` (shared network) and ``Controller``
+3. Training    - ``Rollout``, ``Advantage``, ``PPOLearner``
+4. What we get - ``TrainingLog``, the greedy rollout and the saved run
+
 Phase graph of a tick (``update_epochs = K``)::
 
     observe (init) -+-[Rollout.full]--> advantage -> epoch_0 -> ... -> epoch_{K-1} --+
                     +-[else]---------------------------------------------------------+--> act
     act -> step -> judge -> collect -> log -+-[Episode.done]--> reset -> rearm -> terminate
                                             +-[else]----------------------------> terminate
-
-=============  =============================================  ====================================
-Phase          Nodes                                          What happens
-=============  =============================================  ====================================
-``observe``    ``ObservationNormalizer``                      running normalisation of the observation
-``advantage``  ``Advantage``                                  bootstrap value and GAE of the rollout
-``epoch_k``    ``PPOLearner``                                 one pass over the minibatches
-``act``        ``Controller``                                 policy samples the action
-``step``       ``Plant``                                      one control period of the plant
-``judge``      ``Task``, ``Episode``, ``RewardNormalizer``    reward, terminal flags, return
-``collect``    ``Rollout``                                    transition goes to the rollout
-``log``        ``TrainingLog``                                losses for the learning record
-``reset``      ``Plant``, ``EpisodeLog``                      new initial state, episode record
-``rearm``      ``Episode``                                    counters of the next episode
-=============  =============================================  ====================================
 
 The policy update is on-policy and happens once per rollout: the tick that
 follows a full rollout takes the branch ``advantage -> epoch_0 -> ...`` before
@@ -40,107 +32,62 @@ exceeds ``target_kl``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Annotated
 
 import numpy as np
 import torch
+import tyro
 from torch import nn
 
 import regelum as rg
 from examples.rl.benchmarks import Benchmark, make_benchmark
-from examples.rl.environment import Episode, EpisodeLog, Plant, Task, episode_boundary
-from examples.rl.training import describe, finish, train, training_arguments
+from examples.rl.common import figures
+from examples.rl.common.environment import Episode, EpisodeLog, Plant, Task, episode_boundary
+from examples.rl.common.evaluation import evaluate
+from examples.rl.common.networks import PPOAgent as Agent
+from examples.rl.common.replay import RolloutStorage
+from examples.rl.common.training import RunningMeanStd, train
+from examples.utils import cli, console
 
 
 @dataclass(frozen=True)
 class PPOConfig:
     """Hyperparameters, named as in CleanRL."""
 
-    total_timesteps: int = 1_000_000
+    total_timesteps: Annotated[int, tyro.conf.Suppress] = 1_000_000
+    """Total environment steps; set from Options.total_steps."""
     learning_rate: float = 3e-4
     num_steps: int = 2048
+    """Steps collected per rollout."""
     anneal_lr: bool = True
     gamma: float = 0.99
+    """Discount factor."""
     gae_lambda: float = 0.95
     num_minibatches: int = 32
+    """Minibatches per optimization epoch."""
     update_epochs: int = 10
     norm_adv: bool = True
+    """Normalize advantages per minibatch."""
     clip_coef: float = 0.2
     clip_vloss: bool = True
+    """Clip the value loss."""
     ent_coef: float = 0.0
     vf_coef: float = 0.5
+    """Value-loss coefficient."""
     max_grad_norm: float = 0.5
     target_kl: float | None = None
+    """Optional approximate-KL threshold for early exit."""
 
     @property
     def num_iterations(self) -> int:
         return max(self.total_timesteps // self.num_steps, 1)
 
 
-def layer_init(layer: nn.Linear, std: float = float(np.sqrt(2.0)), bias: float = 0.0) -> nn.Linear:
-    torch.nn.init.orthogonal_(layer.weight, std)
-    torch.nn.init.constant_(layer.bias, bias)
-    return layer
-
-
-class Agent(nn.Module):
-    """Gaussian policy with a state-independent log-std, and a value function."""
-
-    def __init__(self, benchmark: Benchmark) -> None:
-        super().__init__()
-        observation_dim, action_dim = benchmark.observation_dim, benchmark.action_dim
-        self.critic = nn.Sequential(
-            layer_init(nn.Linear(observation_dim, 64)),
-            nn.Tanh(),
-            layer_init(nn.Linear(64, 64)),
-            nn.Tanh(),
-            layer_init(nn.Linear(64, 1), std=1.0),
-        )
-        self.actor_mean = nn.Sequential(
-            layer_init(nn.Linear(observation_dim, 64)),
-            nn.Tanh(),
-            layer_init(nn.Linear(64, 64)),
-            nn.Tanh(),
-            layer_init(nn.Linear(64, action_dim), std=0.01),
-        )
-        self.actor_logstd = nn.Parameter(torch.zeros(1, action_dim))
-
-    def get_value(self, observation: torch.Tensor) -> torch.Tensor:
-        return self.critic(observation)
-
-    def get_action_and_value(
-        self, observation: torch.Tensor, action: torch.Tensor | None = None
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        mean = self.actor_mean(observation)
-        std = self.actor_logstd.expand_as(mean).exp()
-        distribution = torch.distributions.Normal(mean, std)
-        if action is None:
-            action = distribution.sample()
-        return (
-            action,
-            distribution.log_prob(action).sum(1),
-            distribution.entropy().sum(1),
-            self.critic(observation),
-        )
-
-
-class RunningMeanStd:
-    """Running mean and variance, as in Gymnasium's normalisation wrappers."""
-
-    def __init__(self, shape: tuple[int, ...] = ()) -> None:
-        self.mean = np.zeros(shape, dtype=np.float64)
-        self.var = np.ones(shape, dtype=np.float64)
-        self.count = 1e-4
-
-    def update(self, value: np.ndarray | float) -> None:
-        delta = value - self.mean
-        total = self.count + 1.0
-        self.mean = self.mean + delta / total
-        self.var = (self.var * self.count + delta**2 * self.count / total) / total
-        self.count = total
-
-
+# ---------------------------------------------------------------------------
+# 1. Environment
+# ---------------------------------------------------------------------------
 class ObservationNormalizer(rg.Node):
     """Normalises the plant observation with running statistics and clips it to ``[-10, 10]``."""
 
@@ -192,6 +139,9 @@ class RewardNormalizer(rg.Node):
         )
 
 
+# ---------------------------------------------------------------------------
+# 2. Agent
+# ---------------------------------------------------------------------------
 class Controller(rg.Node):
     """Samples the action of the current policy and maps it to the action bounds.
 
@@ -227,18 +177,9 @@ class Controller(rg.Node):
         )
 
 
-class RolloutStorage:
-    """Arrays of one rollout of ``num_steps`` transitions."""
-
-    def __init__(self, num_steps: int, observation_dim: int, action_dim: int) -> None:
-        self.observations = np.zeros((num_steps, observation_dim), dtype=np.float32)
-        self.actions = np.zeros((num_steps, action_dim), dtype=np.float32)
-        self.log_probs = np.zeros(num_steps, dtype=np.float32)
-        self.rewards = np.zeros(num_steps, dtype=np.float32)
-        self.values = np.zeros(num_steps, dtype=np.float32)
-        self.ends = np.zeros(num_steps, dtype=np.float32)  # 1 if the episode ended at this step
-
-
+# ---------------------------------------------------------------------------
+# 3. Training
+# ---------------------------------------------------------------------------
 class Rollout(rg.Node):
     """Collects the transitions of the current policy and raises ``full`` after ``num_steps``."""
 
@@ -268,7 +209,7 @@ class Rollout(rg.Node):
 
     def update(self, inputs: Inputs, state: State) -> State:
         storage = state.storage
-        i = 0 if state.full else state.position  # a full rollout was consumed at the tick start
+        i = 0 if state.full else state.position
         storage.observations[i] = inputs.observation
         storage.actions[i] = inputs.action
         storage.log_probs[i] = inputs.log_prob
@@ -407,6 +348,9 @@ class PPOLearner(rg.Node):
         )
 
 
+# ---------------------------------------------------------------------------
+# 4. What we get
+# ---------------------------------------------------------------------------
 class TrainingLog(rg.Node):
     """Records the statistics of the last policy update once per rollout."""
 
@@ -451,22 +395,25 @@ def build_system(
     torch.manual_seed(seed)
     agent = Agent(benchmark)
 
+    # 1. Environment
     plant = Plant(benchmark, seed=seed)
     task = Task(benchmark)
     episode = Episode(benchmark.max_episode_steps)
     episode_log = EpisodeLog()
     observation_normalizer = ObservationNormalizer(benchmark.observation_dim)
     reward_normalizer = RewardNormalizer(config.gamma)
+    # 2. Agent
     controller = Controller(benchmark)
+    # 3. Training
     rollout = Rollout(config.num_steps, benchmark.observation_dim, benchmark.action_dim)
     advantage = Advantage(config.gamma, config.gae_lambda)
     learner = PPOLearner(agent, config, seed=seed + 1)
+    # 4. What we get
     training_log = TrainingLog(config.num_steps)
 
     rg.port(plant.Inputs.action).connect(controller.State.action)
     closing_transitions, boundary_phases = episode_boundary(plant, episode, episode_log)
 
-    # The update_epochs passes over the rollout: a bounded loop unrolled into a chain.
     epoch_phases: list[rg.Phase] = []
     for k in range(config.update_epochs):
         if k == config.update_epochs - 1:
@@ -506,52 +453,49 @@ def build_system(
     )
 
 
-def graph_style(system: rg.PhasedReactiveSystem) -> dict[str, Any]:
-    """Colours and the collapsed epoch chain for :func:`examples.utils.figstyle.phase_graph`."""
-    from examples.utils import figstyle
+@dataclass(frozen=True)
+class Options:
+    """PPO on a CALF benchmark, as a Regelum system."""
 
-    series = figstyle.theme().series
-    epochs = [phase.name for phase in system.phases if phase.name.startswith("epoch_")]
-    chain = f"{epochs[0]} \u2026 {epochs[-1]}"
-    return {
-        "colors": {
-            "advantage": series[7],
-            chain: series[7],
-            "reset": series[2],
-            "rearm": series[2],
-        },
-        "collapse": {chain: epochs},
-        "edge_labels": {(chain, "act"): "kl-limit or last epoch"},
-    }
+    benchmark: str = "pendulum"
+    """Benchmark name: pendulum, cartpole, two_tank, three_wheeled_robot, omnibot, lunar_lander or auv."""
+    total_steps: int = 4_096
+    """Number of environment steps (ticks); the default is a short smoke run with one update."""
+    seed: int = 1
+    """Seed of the plant, PyTorch, the policy and the minibatch sampler."""
+    config: Annotated[PPOConfig, tyro.conf.OmitArgPrefixes] = field(default_factory=PPOConfig)
+    """Hyperparameters, named as in CleanRL; total_timesteps is taken from --total-steps."""
+    report_every: int = 10_000
+    """Print the running return every this many ticks."""
+    output_dir: Path = Path("docs/assets/examples/rl_ppo")
+    """Directory of the figure, the structure graph and the rollout GIF of this run."""
+    log: Path | None = None
+    """Write the episode records and the rollout to this JSON file."""
 
 
 def main() -> None:
-    parser = training_arguments(
-        "PPO on a CALF benchmark, as a Regelum system.", total_steps=200_000
-    )
-    parser.add_argument("--gamma", type=float, default=PPOConfig.gamma)
-    parser.add_argument("--gae-lambda", type=float, default=PPOConfig.gae_lambda)
-    parser.add_argument("--ent-coef", type=float, default=PPOConfig.ent_coef)
-    args = parser.parse_args()
+    options = cli.parse(Options)
     torch.set_num_threads(2)
 
-    config = PPOConfig(
-        total_timesteps=args.total_steps,
-        gamma=args.gamma,
-        gae_lambda=args.gae_lambda,
-        ent_coef=args.ent_coef,
-    )
-    system = build_system(args.benchmark, seed=args.seed, config=config)
-    print(describe(system))
+    config = replace(options.config, total_timesteps=options.total_steps)
+    system = build_system(options.benchmark, seed=options.seed, config=config)
+    console.print_compile_summary(system)
     result = train(
         system,
         algorithm="PPO",
-        benchmark=args.benchmark,
-        seed=args.seed,
-        total_steps=args.total_steps,
-        report_every=args.report_every,
+        benchmark=options.benchmark,
+        seed=options.seed,
+        total_steps=options.total_steps,
+        report_every=options.report_every,
     )
-    finish(result, args, system, graph=graph_style(system))
+    result = replace(result, rollout=evaluate(system, options.benchmark, "PPO"))
+    print()
+    print(result.summary())
+    if options.log is not None:
+        result.save(options.log)
+        print(f"episode records  -> {options.log}")
+    written = figures.save_run(system, result, options.output_dir, page="rl_ppo", algorithm="PPO")
+    print("wrote            -> " + ", ".join(str(path) for path in written))
 
 
 if __name__ == "__main__":

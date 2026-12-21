@@ -1,284 +1,239 @@
 # TD3
 
-Twin Delayed DDPG (TD3) trains a deterministic policy with two critics, a
-delayed policy update, and target networks.
-The model follows the CleanRL implementation `td3_continuous_action.py`:
-the same networks, hyperparameters, and update rules.
-The module `examples/rl/td3.py` uses PyTorch; `examples/rl/td3_jax.py` is the
-same Regelum model with JAX, Flax, and Optax in the learner nodes.
+Twin Delayed DDPG trains a deterministic actor with two critics, a clipped double-Q target, target-policy smoothing, a delayed actor update and Polyak-averaged target networks; `examples/rl/td3.py` implements it in PyTorch and `examples/rl/td3_jax.py` the same model in JAX.
 
-![TD3 on the pendulum benchmark](../assets/examples/rl/td3_pendulum.svg#only-light)
-![TD3 on the pendulum benchmark](../assets/examples/rl/td3_pendulum-dark.svg#only-dark)
+![TD3 on the pendulum benchmark](../assets/examples/rl_td3/rl_td3.gif#only-light)
+![TD3 on the pendulum benchmark](../assets/examples/rl_td3/rl_td3-dark.gif#only-dark)
 
-The figure pairs the phase graph of the training tick, drawn from the compiled
-system, with the record of the run: the return of every episode and its mean
-over the last ten episodes, the share of the last ten episodes that end in the
-goal set, and the episode length.
-The dashed line marks the tick from which the guard `buffer-warm` holds and
-the `learn` branch runs.
+## What this example shows
 
-The environment nodes `Plant`, `Task`, `Episode`, `EpisodeLog` and the
-episode boundary are described on the [overview page](rl.md).
+We train a deterministic actor on the pendulum swing-up benchmark and show the phase graph, the learning record and the greedy rollout of the trained policy. The system exercises three guarded branches: the warm-up guard of the replay buffer, the delayed policy-update guard after every second critic step, and the episode boundary that resets the plant and re-arms the counters in separate phases. The JAX module keeps the same nodes, phases and guards, and replaces only the numerical library of the learner nodes.
 
-## Phase graph
+## Where it comes from
 
-One tick is one environment step.
+- S. Fujimoto, H. van Hoof, D. Meger, "Addressing Function Approximation Error in Actor-Critic Methods", ICML 2018. [arXiv:1802.09477](https://arxiv.org/abs/1802.09477) - the TD3 algorithm: clipped double-Q target, target-policy smoothing, delayed policy update and target networks.
+- S. Huang, R. F. J. Dossa, C. Ye, J. Braga, D. Chakraborty, K. Mehta, J. G. M. Araújo, "CleanRL: High-quality Single-file Implementations of Deep Reinforcement Learning Algorithms", Journal of Machine Learning Research 23(274):1-18, 2022. [JMLR](https://jmlr.org/papers/v23/21-1342.html) - the networks, hyperparameters and update rules, after [td3_continuous_action.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/td3_continuous_action.py) and, for the JAX module, [td3_continuous_action_jax.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/td3_continuous_action_jax.py).
+- A. Raffin, A. Hill, A. Gleave, A. Kanervisto, M. Ernestus, N. Dormann, "Stable-Baselines3: Reliable Reinforcement Learning Implementations", Journal of Machine Learning Research 22(268):1-8, 2021. [JMLR](https://jmlr.org/papers/v22/20-1364.html) - the convention for bootstrapping through the time limit: the buffer stores `terminated`, not `truncated`.
+- A. Bolychev, G. Malaniya, P. Osinenko, "Critic Monotone Envelope for Assisting Reinforcement Learning Agents", SSRN Electronic Journal, 2026. [DOI](https://doi.org/10.2139/ssrn.6899837) - the benchmark `pendulum_goal` and its `Pendulum` dynamics, cost, initial-state distribution, goal set and time limit, from `calf_envelope/envs/systems.py` and `goal_tasks.py` of [aidagroup/calf-envelope](https://github.com/aidagroup/calf-envelope).
+- The phased-reactive model, the exploration controller, the training loop, the evaluation and the figures are written for this example.
 
-```mermaid
-flowchart LR
-    act([act]) --> step --> judge --> store
-    store -->|warm| learn
-    store -->|else| log
-    learn -->|policy_due| improve
-    learn -->|else| log
-    improve --> log
-    log -->|"Episode.done"| reset --> rearm --> done([⊥])
-    log -->|else| done
-```
+## Structure
+
+One tick advances the plant by one control period, judges the transition, stores it in the replay buffer and calls the critic; after the buffer is warm every critic step is followed by a delayed actor step every second update. The graph below is drawn from the compiled system (`examples/rl/td3.py`, with the same phase names in `td3_jax.py`):
+
+![Phase graph of TD3](../assets/examples/rl_td3/rl_td3_graph.svg#only-light)
+![Phase graph of TD3](../assets/examples/rl_td3/rl_td3_graph-dark.svg#only-dark)
 
 | Phase | Nodes | What happens |
 | --- | --- | --- |
-| `act` | `Controller` | The behaviour policy picks the action |
+| `act` | `Controller` | The behaviour policy picks the action: uniform while the buffer is cold, then the actor plus Gaussian exploration noise |
 | `step` | `Plant` | One control period of the plant |
-| `judge` | `Task`, `Episode` | Reward, terminal flags, return |
-| `store` | `ReplayBuffer` | The transition goes to the buffer |
-| `learn` | `BatchSampler`, `QLearner` | Critic step on a minibatch |
-| `improve` | `PolicyLearner`, `PolicyTarget`, `QTarget` | Delayed actor step and Polyak averaging of the targets |
-| `log` | `TrainingLog` | Losses for the learning record |
+| `judge` | `Task`, `Episode` | Reward, terminal flags, return and time limit |
+| `store` | `ReplayBuffer` | The transition goes to the ring buffer and sets `warm` |
+| `learn` | `BatchSampler`, `QLearner` | Uniform minibatch, clipped double-Q critic step |
+| `improve` | `PolicyLearner`, `PolicyTarget`, `QTarget` | Delayed deterministic actor step and Polyak averaging of both target networks |
+| `log` | `TrainingLog` | Losses and Q value for the learning record |
 | `reset` | `Plant`, `EpisodeLog` | New initial state, episode record |
-| `rearm` | `Episode` | Counters of the next episode |
+| `rearm` | `Episode` | Counters and `done` of the next episode |
 
-A tick takes one of three routes through the learning part.
-During warm-up it goes from `store` to `log`.
-After the buffer holds `learning_starts` transitions it passes through
-`learn`, and every `policy_frequency`-th critic step it also passes through
-`improve`.
-
-## Nodes
-
-| Node | Reads | Owns |
+| Guard | Condition | Next phase |
 | --- | --- | --- |
-| `Controller` | `Plant.observation`, `PolicyLearner.actor`, `ReplayBuffer.warm` | `action` |
-| `ReplayBuffer` | the transition from `Plant` and `Task` | `storage`, `size`, `warm` |
-| `BatchSampler` | `ReplayBuffer.storage` | `batch` |
-| `QLearner` | `batch`, `PolicyTarget.actor`, `QTarget.critic` | `critic` (two Q networks), `loss`, `q_value`, `updates`, `policy_due` |
-| `PolicyLearner` | `batch`, `QLearner.critic` | `actor`, `loss` |
-| `PolicyTarget` | `PolicyLearner.actor` | `actor` (target copy) |
-| `QTarget` | `QLearner.critic` | `critic` (target copy) |
-| `TrainingLog` | losses, `Clock.tick` | `samples` |
+| `buffer-warm` | `ReplayBuffer.State.warm` | `learn` |
+| `warm-up` | else | `log` |
+| `policy-due` | `QLearner.State.policy_due` | `improve` |
+| `critic-only` | else | `log` |
+| `episode-ended` | `Episode.State.done` | `reset`, then `rearm`, then terminate |
+| `episode-continues` | else | terminate |
 
-Every network has one owner node.
-A learner reads the networks of the other nodes through declared inputs and
-writes only its own.
+## Steps
 
-```mermaid
-flowchart LR
-    buffer[ReplayBuffer] --> sampler[BatchSampler]
-    sampler --> q[QLearner]
-    sampler --> pi[PolicyLearner]
-    q --> pi
-    pi --> pit[PolicyTarget]
-    q --> qt[QTarget]
-    pit -.-> q
-    qt -.-> q
-    pi -.-> ctrl[Controller]
-    ctrl --> plant[Plant]
-    plant --> buffer
-```
+### 1. Environment
 
-Solid arrows are reads within the tick; dashed arrows are reads of a value
-committed in an earlier tick.
-
-## The critic step
-
-`QLearner` forms the clipped double-Q target with target-policy smoothing,
+The environment is the shared set of nodes in `examples/rl/common/environment.py`: `Plant` integrates one control period of the benchmark under a zero-order hold of length \(\Delta t\) with \(n\) explicit Euler substeps,
 
 \[
-\tilde a = \operatorname{clip}\left(\pi'(o') + \operatorname{clip}(\varepsilon, -c, c),\ a_{\min}, a_{\max}\right),
-\qquad
-y = r + \gamma (1 - d) \min_{i = 1, 2} Q_i'(o', \tilde a),
+x_{j+1} = x_j + \frac{\Delta t}{n} f(x_j, u), \qquad j = 0, \dots, n-1,
 \]
 
-and minimises \(\sum_i (Q_i(o, a) - y)^2\) over the minibatch.
-It reads the target networks from `PolicyTarget` and `QTarget`:
+and in `reset` draws the next initial state; `Task` evaluates the reward and terminal flags; `Episode` counts steps, accumulates the return and raises `done` on termination or at the time limit; `EpisodeLog` appends one record per episode.
 
-```python
-class QLearner(rg.Node):
-    class Inputs(rg.NodeInputs):
-        batch: Batch = rg.src(BatchSampler.State.batch)
-        target_actor: Actor = rg.src(lambda: PolicyTarget.State.actor)
-        target_critic: TwinQ = rg.src(lambda: QTarget.State.critic)
+The default benchmark is the pendulum of the Critic Monotone Envelope suite. Its state is \(x = (\theta, \omega)\) with \(\theta = 0\) upright, its observation is \(o = (\cos\theta, \sin\theta, \omega)\), and its action is a torque \(\tau \in [-0.1, 0.1]\) N m. The dynamics are
 
-    class State(rg.NodeState):
-        critic: TwinQ = rg.var(init=lambda self: self.initial_critic)
-        loss: float = rg.var(init=0.0)
-        q_value: float = rg.var(init=0.0)
-        updates: int = rg.var(init=0)
-        policy_due: bool = rg.var(init=False)
+\[
+\dot\theta = \omega, \qquad
+\dot\omega = \frac{\tfrac{1}{2} m g l \sin\theta + \tau}{I}, \qquad
+m = 0.127,\ l = 0.337,\ g = 9.81,\ I = \frac{m l^2}{3},
+\]
+
+with \(\Delta t = 0.01\) s. The running cost is
+
+\[
+c(x, u) = \operatorname{wrap}(\theta)^2 + 0.1\omega^2 + 0.001\tau^2,
+\qquad r = -0.5\,c(x, u),
+\]
+
+and an episode ends with success when \(\lvert\operatorname{wrap}(\theta)\rvert \le 0.1\) and \(\lvert\omega\rvert \le 0.5\), or is truncated after 1002 steps. The plant, task and episode nodes are the same for every algorithm and every benchmark on the [benchmarks page](rl_benchmarks.md).
+
+### 2. Agent
+
+The networks are the shared PyTorch modules in `examples/rl/common/networks.py`: `TDActor` maps the observation through two 256-unit ReLU layers to a tanh output scaled and shifted to the action bounds; `TDTwinQ` holds two `TDQNetwork` critics, each an MLP over the concatenated \((o, a)\) returning one value. `PolicyLearner` owns the actor, `QLearner` owns the twin critic, and `PolicyTarget` and `QTarget` own deep copies. `Controller` selects the behaviour action: uniform on the action box while the buffer is cold, otherwise the actor output plus Gaussian noise of standard deviation \(0.1 \cdot (a_{\max} - a_{\min})/2\), clipped to the bounds.
+
+### 3. Training
+
+`QLearner` computes the clipped double-Q target with target-policy smoothing. A Gaussian perturbation \(\varepsilon \sim \mathcal N(0, 0.2^2 I)\) is clipped to \([-0.5, 0.5]\) and scaled by \(s_a = (a_{\max} - a_{\min})/2\),
+
+\[
+\tilde a = \operatorname{clip}\!\left(\pi_{\theta'}(o') + \operatorname{clip}(\varepsilon, -0.5, 0.5) \odot s_a,\ a_{\min}, a_{\max}\right),
+\]
+
+\[
+y = r + \gamma (1 - d) \min_{i = 1, 2} Q_{\phi_i'}(o', \tilde a),
+\qquad
+L_Q(\phi_i) = \frac{1}{|B|}\sum_{(o,a,r,o',d)\in B} \bigl(Q_{\phi_i}(o, a) - y\bigr)^2 .
+\]
+
+Every second critic step (`policy_due`) `PolicyLearner` minimizes
+
+\[
+L_\pi(\theta) = -\frac{1}{|B|}\sum_{o \in B} Q_{\phi_1}\bigl(o, \pi_\theta(o)\bigr),
+\]
+
+and the target networks move by Polyak averaging,
+
+\[
+\phi_i' \leftarrow \tau \phi_i + (1 - \tau)\phi_i', \qquad
+\theta' \leftarrow \tau \theta + (1 - \tau)\theta', \qquad \tau = 0.005 .
+\]
+
+The key settings of `TD3Config` (CleanRL names) and of the full run are:
+
+| Setting | CleanRL default | Full run |
+| --- | ---: | ---: |
+| `total_steps` | — | 100 000 |
+| `learning_rate` | \(3 \times 10^{-4}\) | \(3 \times 10^{-4}\) |
+| `buffer_size` | 1 000 000 | 1 000 000 |
+| `gamma` | 0.99 | 0.99 |
+| `tau` | 0.005 | 0.005 |
+| `batch_size` | 256 | 256 |
+| `policy_noise` | 0.2 | 0.2 |
+| `exploration_noise` | 0.1 | 0.1 |
+| `learning_starts` | 25 000 | 5 000 |
+| `policy_frequency` | 2 | 2 |
+| `noise_clip` | 0.5 | 0.5 |
+| `seed` | — | 1 |
+
+### 4. What we get
+
+`TrainingLog` records the critic loss, the Q value and the actor loss every `log_every` ticks; `EpisodeLog` records the return, length and success of every finished episode. After training, `examples/rl/common/evaluation.py` rolls the deterministic actor (without exploration noise) on a fresh episode seeded with 0, returns the state trajectory and stores it in the JSON log; the saved run writes the storyboard figure (`rl_td3.svg`), the structure graph (`rl_td3_graph.svg`) and the rollout GIF (`rl_td3.gif`), each with a dark twin. Higher return and more successful episodes mean the pendulum is swung up and kept upright; the goal set is reached when the episode ends with `success`.
+
+## Result
+
+Full run of the PyTorch implementation on the pendulum benchmark (seed 1, 100 000 ticks, 5 000 warm-up ticks), from the command
+
+```bash
+uv run --group torch python -m examples.rl.td3 --benchmark pendulum --total-steps 100000 --learning-starts 5000 --seed 1 \
+    --log docs/assets/examples/rl_benchmarks/runs/td3_pendulum.json
 ```
 
-`policy_due` is true after every `policy_frequency`-th update.
-It is a Boolean state variable so that the transition after `learn` is a
-symbolic guard.
-
-## The delayed policy update is a branch
-
-```python
-rg.Phase(
-    "store",
-    nodes=(buffer,),
-    transitions=(
-        rg.If(rg.V(buffer.State.warm), "learn", name="buffer-warm"),
-        rg.Else("log", name="warm-up"),
-    ),
-),
-rg.Phase(
-    "learn",
-    nodes=(sampler, q_learner),
-    transitions=(
-        rg.If(rg.V(q_learner.State.policy_due), "improve", name="policy-due"),
-        rg.Else("log", name="critic-only"),
-    ),
-),
-rg.Phase(
-    "improve",
-    nodes=(policy_learner, policy_target, q_target),
-    transitions=(rg.Goto("log"),),
-),
-```
-
-In `improve`, `PolicyLearner` minimises \(-Q_1(o, \pi(o))\), then
-`PolicyTarget` and `QTarget` move the target networks toward the learned
-ones, \(\theta' \leftarrow \tau \theta + (1 - \tau)\theta'\).
-The compiler places `PolicyLearner` before `PolicyTarget` because the target
-node reads the actor that the learner writes in the same phase.
-
-## Compile checks
-
-- **C1.** `learn` is scheduled as `BatchSampler, QLearner` and `improve` as
-  `PolicyLearner, PolicyTarget, QTarget`.
-  `QLearner` reads the target networks, and the target nodes read the learned
-  networks; the two directions are in different phases, so no phase has a
-  cycle.
-- **C3.** The pairs `If(warm) / Else`, `If(policy_due) / Else`, and
-  `If(Episode.done) / Else` are partitions, proved before the first tick.
-- **C2\*.** The phase graph is acyclic; a tick executes at most nine phases.
-
-## Run
-
-```sh
-uv run --group torch python -m examples.rl.td3 --benchmark pendulum --total-steps 100000 --learning-starts 5000 \
-    --log docs/assets/examples/rl/runs/td3_pendulum.json --output docs/assets/examples/rl/td3_pendulum.svg
-```
+![TD3 on the pendulum benchmark](../assets/examples/rl_td3/rl_td3.svg#only-light)
+![TD3 on the pendulum benchmark](../assets/examples/rl_td3/rl_td3-dark.svg#only-dark)
 
 ```text
-compile_ok = True, verified = True
-  act        Controller
-  step       Plant
-  judge      Task, Episode
-  store      ReplayBuffer
-  learn      BatchSampler, QLearner
-  improve    PolicyLearner, PolicyTarget, QTarget
-  log        TrainingLog
-  reset      Plant, EpisodeLog
-  rearm      Episode
-tick    10000 | episodes     9 | mean return (last 10)   -4946.48 |    32.9 s
-tick    20000 | episodes    24 | mean return (last 10)   -2383.77 |    94.3 s
-tick    30000 | episodes    35 | mean return (last 10)   -2584.22 |   157.5 s
-tick    40000 | episodes    52 | mean return (last 10)    -465.51 |   220.2 s
-tick    50000 | episodes    71 | mean return (last 10)    -651.94 |   284.3 s
-tick    60000 | episodes    83 | mean return (last 10)    -269.31 |   350.3 s
-tick    70000 | episodes    97 | mean return (last 10)    -371.76 |   422.8 s
-tick    80000 | episodes   120 | mean return (last 10)    -358.48 |   496.5 s
-tick    90000 | episodes   187 | mean return (last 10)    -247.97 |   573.7 s
-tick   100000 | episodes   210 | mean return (last 10)    -396.58 |   652.7 s
-
 algorithm        = TD3
 benchmark        = pendulum
 seed             = 1
 ticks            = 100000
 episodes         = 210
-wall time        = 652.7 s (153 ticks/s)
+wall time        = 958.1 s (104 ticks/s)
 return, first 10 = -4877.04
 return, last 10  = -396.58
 success, last 10 = 0.40
+rollout length   = 1002
+rollout return   = -375.98
+rollout success  = False
 ```
 
-The pendulum has a weak motor and must be swung up by pumping energy.
-The first episodes, with uniform random actions, end at the time limit with a
-return near \(-4900\) (the pendulum hangs down).
-The updates start at tick 5 000.
-In 100 000 ticks the mean return of the last ten episodes rises from
-\(-4877\) to \(-397\), and four of the last ten episodes end in the goal
-set.
-The run takes 653 s on a CPU, 153 ticks per second.
-The figure at the top of the page is the record of this run.
+The pendulum has a weak motor and has to be swung up by pumping energy. The first episodes, with uniform random actions, end at the time limit with a return near \(-4900\). The updates start at tick 5 000. In 100 000 ticks the mean return of the last ten episodes rises from \(-4877.04\) to \(-396.58\), and four of the last ten episodes end in the goal set; the greedy rollout runs to the time limit (1002 steps) with return \(-375.98\). The figure at the top of the page is the rollout of this run.
 
-## The same model in JAX
+The JAX implementation keeps the same phases, guards and node names and the same hyperparameters; its networks, jitted critic and actor steps are in `examples/rl/common/networks_jax.py`.
 
-`examples/rl/td3_jax.py` keeps the phases, the guards, and the node names of
-`td3.py`.
-The learner nodes hold Flax parameters and Optax optimizer states as state
-variables and return new values from `update`; the jitted update functions
-are pure.
-`ReplayBuffer`, `BatchSampler`, and the environment nodes are shared: they
-depend on numpy only, and `BatchSampler` takes the array conversion of the
-learner's library as an argument.
-
-```sh
-uv run --group jax python -m examples.rl.td3_jax --benchmark pendulum --total-steps 100000 --learning-starts 5000
+```bash
+uv run --group jax python -m examples.rl.td3_jax --benchmark pendulum --total-steps 100000 --learning-starts 5000 --seed 1 \
+    --log docs/assets/examples/rl_benchmarks/runs/td3_jax_pendulum.json
 ```
+
+![TD3 with JAX learners on the pendulum benchmark](../assets/examples/rl_td3/rl_td3_jax.svg#only-light)
+![TD3 with JAX learners on the pendulum benchmark](../assets/examples/rl_td3/rl_td3_jax-dark.svg#only-dark)
 
 ```text
-compile_ok = True, verified = True
-  act        Controller
-  step       Plant
-  judge      Task, Episode
-  store      ReplayBuffer
-  learn      BatchSampler, QLearner
-  improve    PolicyLearner, PolicyTarget, QTarget
-  log        TrainingLog
-  reset      Plant, EpisodeLog
-  rearm      Episode
-tick    10000 | episodes     9 | mean return (last 10)   -6919.38 |    33.0 s
-tick    20000 | episodes    21 | mean return (last 10)   -2780.94 |    95.3 s
-tick    30000 | episodes    32 | mean return (last 10)   -2958.37 |   157.8 s
-tick    40000 | episodes    45 | mean return (last 10)   -2192.11 |   219.9 s
-tick    50000 | episodes    71 | mean return (last 10)    -555.84 |   279.2 s
-tick    60000 | episodes    83 | mean return (last 10)    -617.98 |   338.9 s
-tick    70000 | episodes   105 | mean return (last 10)    -288.60 |   399.4 s
-tick    80000 | episodes   121 | mean return (last 10)    -397.78 |   460.8 s
-tick    90000 | episodes   138 | mean return (last 10)    -314.64 |   519.8 s
-tick   100000 | episodes   161 | mean return (last 10)    -313.31 |   580.0 s
-
 algorithm        = TD3-JAX
 benchmark        = pendulum
 seed             = 1
 ticks            = 100000
 episodes         = 161
-wall time        = 580.0 s (172 ticks/s)
+wall time        = 626.7 s (160 ticks/s)
 return, first 10 = -6587.15
 return, last 10  = -313.31
 success, last 10 = 0.50
+rollout length   = 129
+rollout return   = -330.17
+rollout success  = True
 ```
 
-The mean return of the last ten episodes rises from \(-6587\) to \(-313\),
-and five of the last ten episodes end in the goal set.
-The run takes 580 s on the same CPU, 172 ticks per second.
-The two runs use different random streams, so the curves agree in shape and
-differ in detail.
+The mean return of the last ten episodes rises from \(-6587.15\) to \(-313.31\), and five of the last ten episodes end in the goal set; the greedy rollout ends with success in 129 steps. The run takes 627 s on the same CPU, 160 ticks per second. The two implementations use different random streams, so the curves agree in shape and differ in detail. The figure above is the record of this JAX run; the table on the [benchmarks page](rl_benchmarks.md) lists the rows of the three algorithms.
 
-![TD3 with JAX learners on the pendulum benchmark](../assets/examples/rl/td3_jax_pendulum.svg#only-light)
-![TD3 with JAX learners on the pendulum benchmark](../assets/examples/rl/td3_jax_pendulum-dark.svg#only-dark)
+## Run it
 
-??? example "Full source: `examples/rl/td3.py`"
+The default run is a short smoke run: it trains for 1 200 ticks with `--learning-starts 200`, passes through every phase including an episode reset, evaluates the greedy policy and writes the figure, structure graph and rollout GIF under `--output-dir` (by default `docs/assets/examples/rl_td3`).
+
+```bash
+uv run --group torch python -m examples.rl.td3
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--benchmark` | `pendulum` | Benchmark name: `pendulum`, `cartpole`, `two_tank`, `three_wheeled_robot`, `omnibot`, `lunar_lander` or `auv` |
+| `--total-steps` | `1200` | Number of environment steps (ticks); the default is a short smoke run |
+| `--seed` | `1` | Seed of the plant, PyTorch and the samplers |
+| `--learning-starts` | `200` | Warm-up ticks before updates; the CleanRL default in `TD3Config` is `25_000` |
+| `--learning-rate` | `0.0003` | Adam learning rate |
+| `--buffer-size` | `1_000_000` | Replay buffer capacity |
+| `--gamma` | `0.99` | Discount factor |
+| `--tau` | `0.005` | Polyak averaging coefficient |
+| `--batch-size` | `256` | Minibatch size |
+| `--policy-noise` | `0.2` | Target-policy smoothing noise scale |
+| `--exploration-noise` | `0.1` | Exploration noise scale |
+| `--policy-frequency` | `2` | Critic steps per actor step |
+| `--noise-clip` | `0.5` | Clip of the target-policy noise |
+| `--log-every` | `1000` | Ticks between training-log samples |
+| `--report-every` | `10_000` | Ticks between printed running returns |
+| `--output-dir` | `docs/assets/examples/rl_td3` | Directory of the figure, structure graph and rollout GIF |
+| `--log` | none | Write the episode records and the rollout trajectory to this JSON file |
+
+`td3_jax` takes the same options (with the same defaults and the same `TD3Config` hyperparameters).
+
+## Source code
+
+??? example "examples/rl/td3.py"
 
     ```python
     --8<-- "examples/rl/td3.py"
     ```
 
-??? example "Full source: `examples/rl/td3_jax.py`"
+??? example "examples/rl/td3_jax.py"
 
     ```python
     --8<-- "examples/rl/td3_jax.py"
+    ```
+
+??? example "examples/rl/common/networks.py"
+
+    ```python
+    --8<-- "examples/rl/common/networks.py"
+    ```
+
+??? example "examples/rl/common/networks_jax.py"
+
+    ```python
+    --8<-- "examples/rl/common/networks_jax.py"
     ```

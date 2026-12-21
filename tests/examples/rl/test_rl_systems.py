@@ -12,8 +12,9 @@ torch = pytest.importorskip("torch")
 import regelum as rg  # noqa: E402
 from examples.rl import ppo, sac, td3  # noqa: E402
 from examples.rl.benchmarks import BENCHMARKS  # noqa: E402
-from examples.rl.environment import Episode, EpisodeLog, Plant  # noqa: E402
-from examples.rl.replay import ReplayBuffer  # noqa: E402
+from examples.rl.common.environment import Episode, EpisodeLog, Plant  # noqa: E402
+from examples.rl.common.evaluation import evaluate  # noqa: E402
+from examples.rl.common.replay import ReplayBuffer  # noqa: E402
 
 Builder = Callable[[str], rg.PhasedReactiveSystem]
 
@@ -120,3 +121,18 @@ def test_td3_learning_changes_the_actor() -> None:
     after = list(actor.parameters())
     assert any(not torch.equal(a, b) for a, b in zip(before, after, strict=True))
     assert system.read(td3.QLearner.State.updates) == 21
+
+
+@pytest.mark.parametrize("algorithm", sorted(BUILDERS))
+def test_greedy_evaluation_returns_a_state_trajectory(algorithm: str) -> None:
+    system = BUILDERS[algorithm]("pendulum")
+    system.run(20)
+    algorithm_name = {"td3": "TD3", "sac": "SAC", "ppo": "PPO"}[algorithm]
+    rollout = evaluate(system, "pendulum", algorithm_name, seed=0)
+    assert len(rollout.states) == rollout.length + 1
+    assert rollout.length <= BENCHMARKS["pendulum"]().max_episode_steps
+    assert all(len(state) == 2 for state in rollout.states)
+    assert np.all(np.isfinite(np.asarray(rollout.states)))
+    assert np.isfinite(rollout.total_return)
+    again = evaluate(system, "pendulum", algorithm_name, seed=0)
+    assert again == rollout
