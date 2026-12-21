@@ -1,52 +1,50 @@
+"""Free damped pendulum: a continuous rod plant observed by one discrete node.
+
+Steps (the sections of this file and of the documentation page):
+
+1. Plant      - FreePendulum: uniform rod, no torque.
+2. Observer   - Observer: sine, cosine and angular velocity features.
+3. Scenario   - step, physical parameters and initial state.
+4. Logging    - Logger: one sample per tick.
+"""
+
 from __future__ import annotations
 
-import argparse
 import math
-import sys
-from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
 import casadi as ca
-from matplotlib.axes import Axes
-from matplotlib.figure import Figure
 
 import regelum as rg
+from examples.free_pendulum import figures
+from examples.free_pendulum.figures import draw as draw
+from examples.utils import cli, console
 
-if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-from examples.utils import figstyle
-
-BASE_DT = "0.01"
-GRAVITY = 9.81
-LENGTH = 1.0
-DAMPING = 0.08
-DEFAULT_STEPS = 700
-DEFAULT_OUTPUT = Path("docs/assets/examples/pendulum/free_pendulum_response.svg")
 Sample = tuple[float, float, float, float, float]
 
 
-def _trim_yticks(ax: Axes) -> None:
-    low, high = ax.get_ylim()
-    ax.set_yticks([tick for tick in ax.get_yticks() if low <= tick <= high])
-
-
+# ---------------------------------------------------------------------------
+# 1. Plant
+# ---------------------------------------------------------------------------
 class FreePendulum(rg.ODENode):
+    """Uniform rigid rod pivoting at one end, with gravity and damping and no torque."""
+
     def __init__(
         self,
         *,
-        theta0: float = 0.85,
-        omega0: float = 0.0,
-        gravity: float = GRAVITY,
-        length: float = LENGTH,
-        damping: float = DAMPING,
+        theta0: float | None = None,
+        omega0: float | None = None,
+        gravity: float | None = None,
+        length: float | None = None,
+        damping: float | None = None,
     ) -> None:
-        self.theta0 = theta0
-        self.omega0 = omega0
-        self.gravity = gravity
-        self.length = length
-        self.damping = damping
+        self.theta0 = THETA0 if theta0 is None else theta0
+        self.omega0 = OMEGA0 if omega0 is None else omega0
+        self.gravity = GRAVITY if gravity is None else gravity
+        self.length = LENGTH if length is None else length
+        self.damping = DAMPING if damping is None else damping
 
     class State(rg.NodeState):
         theta: float = rg.var(init=lambda self: cast(FreePendulum, self).theta0)
@@ -61,7 +59,12 @@ class FreePendulum(rg.ODENode):
         return self.State(theta=theta_dot, omega=omega_dot)
 
 
+# ---------------------------------------------------------------------------
+# 2. Observer
+# ---------------------------------------------------------------------------
 class Observer(rg.Node):
+    """Turns the plant angle into the angle features read by the logger."""
+
     class Inputs(rg.NodeInputs):
         theta: float = rg.src(FreePendulum.State.theta)
         omega: float = rg.src(FreePendulum.State.omega)
@@ -79,7 +82,24 @@ class Observer(rg.Node):
         )
 
 
+# ---------------------------------------------------------------------------
+# 3. Scenario
+# ---------------------------------------------------------------------------
+BASE_DT = "0.01"  # s, integration step of the plant
+GRAVITY = 9.81  # m/s^2, gravitational acceleration
+LENGTH = 1.0  # m, rod length
+DAMPING = 0.08  # 1/s, angular damping coefficient
+THETA0 = 0.85  # rad, initial angle from the downward equilibrium
+OMEGA0 = 0.0  # rad/s, initial angular velocity
+DEFAULT_STEPS = 700  # ticks of the default run
+
+
+# ---------------------------------------------------------------------------
+# 4. Logging
+# ---------------------------------------------------------------------------
 class Logger(rg.Node):
+    """Appends time, angle, observer features and angular velocity every tick."""
+
     class Inputs(rg.NodeInputs):
         time: float = rg.src(rg.Clock.time)
         theta: float = rg.src(FreePendulum.State.theta)
@@ -88,7 +108,7 @@ class Logger(rg.Node):
         angular_velocity: float = rg.src(Observer.State.angular_velocity)
 
     class State(rg.NodeState):
-        samples: list[tuple[float, float, float, float, float]] = rg.var(init=list)
+        samples: list[Sample] = rg.var(init=list)
 
     def update(self, inputs: Inputs, prev_state: State) -> State:
         sample = (
@@ -103,10 +123,16 @@ class Logger(rg.Node):
 
 
 def build_system() -> rg.PhasedReactiveSystem:
+    """Wire the plant, the observer and the logger into two phases."""
+    # 1. Plant
     pendulum = FreePendulum()
-    observer = Observer()
-    logger = Logger()
     plant = rg.ODESystem(nodes=(pendulum,), dt=BASE_DT)
+    # 2. Observer
+    observer = Observer()
+    # 3. Scenario: BASE_DT and the initial angle are the constants of section 3.
+    # 4. Logging
+    logger = Logger()
+    # Phases and guards
     return rg.PhasedReactiveSystem(
         phases=[
             rg.Phase(
@@ -125,53 +151,40 @@ def build_system() -> rg.PhasedReactiveSystem:
     )
 
 
-def run_response(
-    steps: int = DEFAULT_STEPS, system: rg.PhasedReactiveSystem | None = None
+def run(
+    steps: int = DEFAULT_STEPS,
+    system: rg.PhasedReactiveSystem | None = None,
 ) -> list[Sample]:
+    """Run the pendulum and return the logged samples."""
     if system is None:
         system = build_system()
     system.run(steps)
-    return cast(
-        list[Sample],
-        system.read(Logger.State.samples),
-    )
+    return cast(list[Sample], system.read(Logger.State.samples))
 
 
-def draw(system: rg.PhasedReactiveSystem, samples: Sequence[Sample]) -> Figure:
-    """Phase graph, pendulum angle and angular velocity over time."""
-    th = figstyle.theme()
-    time = [sample[0] for sample in samples]
-    theta = [sample[1] for sample in samples]
-    omega = [sample[4] for sample in samples]
+@dataclass(frozen=True)
+class Options:
+    """Run the free pendulum example."""
 
-    board = figstyle.storyboard(system, side="left", plot_height=3.4)
-    angle_ax, omega_ax = board.plots.subplots(2, 1, sharex=True)
-    angle_ax.plot(time, theta, color=th.series[0])
-    figstyle.title(angle_ax, "Pendulum angle", unit="radians")
-    _trim_yticks(angle_ax)
-    omega_ax.plot(time, omega, color=th.series[6])
-    figstyle.title(omega_ax, "Angular velocity", unit="radians per second")
-    _trim_yticks(omega_ax)
-    omega_ax.set_xlabel("time (s)")
-    omega_ax.set_xlim(time[0], time[-1])
-    return board.fig
+    steps: int = DEFAULT_STEPS
+    """Number of ticks."""
+    output_dir: Path = Path("docs/assets/examples/free_pendulum")
+    """Where the figure, the structure graph and the animation are written."""
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run the free pendulum example.")
-    parser.add_argument("--steps", type=int, default=DEFAULT_STEPS)
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    args = parser.parse_args()
-
+    options = cli.parse(Options)
     system = build_system()
-    samples = run_response(args.steps, system=system)
+    console.print_compile_summary(system)
+    samples = run(options.steps, system=system)
+    figures.save_all(system, samples, options.output_dir)
     time, theta, sin_angle, cos_angle, omega = samples[-1]
     print(f"time={time:.2f}")
     print(f"theta={theta:.6f}")
     print(f"sin(theta)={sin_angle:.6f}")
     print(f"cos(theta)={cos_angle:.6f}")
     print(f"omega={omega:.6f}")
-    figstyle.save(lambda: draw(system, samples), args.output)
+    print(f"figure = {options.output_dir / 'free_pendulum.svg'}")
 
 
 if __name__ == "__main__":
