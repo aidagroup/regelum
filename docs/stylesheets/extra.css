@@ -205,6 +205,19 @@
   height: auto;
 }
 
+/* A structure graph is shown at one and a half times its drawn size, so its
+   labels match the body text, and sits in the middle of the column. */
+.md-typeset img[src*="assets/examples/"][src*="_graph.svg"],
+.md-typeset img[src*="assets/examples/"][src*="_graph-dark.svg"] {
+  width: auto;
+  max-width: 100%;
+  zoom: 1.5;
+}
+
+.md-typeset p:has(> img[src*="assets/examples/"][src*="_graph"]) {
+  text-align: center;
+}
+
 /* Names in the first column of a table stay on one line. */
 .md-typeset table:not([class]) th:first-child code,
 .md-typeset table:not([class]) td:first-child code {
