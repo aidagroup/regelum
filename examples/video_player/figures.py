@@ -173,12 +173,11 @@ def scene(history: Sequence[Logger.Sample]) -> animation.Scene:
     strip_ax.set_ylim(0.0, 1.0)
     strip_ax.axis("off")
     cells = [
-        Rectangle((index, 0.25), 1.0, 0.5, facecolor=th.panel, linewidth=0.0) for index in range(n)
+        Rectangle((index, 0.2), 1.0, 0.6, facecolor=th.panel, linewidth=0.0) for index in range(n)
     ]
     for cell in cells:
         strip_ax.add_patch(cell)
     strip_cursor = strip_ax.axvline(0.5, color=th.ink, linewidth=1.0)
-    strip_ax.text(0.01, 0.92, "branch", fontsize=7.5, color=th.ink2, va="top")
 
     def show(k: int) -> None:
         position = k * (n - 1) / max(FRAMES - 1, 1)

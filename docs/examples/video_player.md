@@ -140,7 +140,7 @@ tick | bw(kbps) | bitrate | buffer(s) | stall? | path
 figures written: docs/assets/examples/video_player/video_player.svg, docs/assets/examples/video_player/video_player-dark.svg, docs/assets/examples/video_player/video_player_graph.svg, docs/assets/examples/video_player/video_player_graph-dark.svg, docs/assets/examples/video_player/video_player.gif, docs/assets/examples/video_player/video_player-dark.gif
 ```
 
-Only tick 21 takes `drop_quality`: at that tick the buffer is 1.94 s and the estimated time to empty at 2160 kbps with 1100 kbps of bandwidth is about 3.9 s, below the 4 s horizon. The bitrate drops to 1080 kbps for the same tick's `play` phase, where the link delivers about 1.02 s of video per second, and the buffer refills to 11.76 s by the end of the run.
+Only tick 21 takes `drop_quality`: the buffer entering tick 21 is 1.94 s (the value printed at tick 20), and at 2160 kbps with 1100 kbps of bandwidth the estimated time to empty is about 3.9 s, below the 4 s horizon. The bitrate drops to 1080 kbps for the same tick's `play` phase, where the link delivers about 1.02 s of video per second; the buffer rises from 1.94 s to 1.96 s at tick 21 and refills to 11.76 s by the end of the run.
 
 ## Run it
 
