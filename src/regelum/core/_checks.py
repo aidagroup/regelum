@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import inspect
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from fractions import Fraction
 from itertools import product
-from typing import Annotated, Any, cast, get_args, get_origin, get_type_hints
+from typing import Annotated, Any, Iterator, cast, get_args, get_origin
 
 import z3
 
@@ -24,7 +25,9 @@ from regelum.core._base import (
     Expr,
     Guard,
     Node,
+    NodeInputs,
     NodeRef,
+    NodeState,
     Phase,
     PhaseRef,
     StateSnapshot,
@@ -35,6 +38,7 @@ from regelum.core._base import (
     VarPort,
     VarSource,
     Z3Context,
+    _callable_globals,
     _class_output_paths,
     _evaluate_guard,
     _gcd_fraction,
@@ -42,11 +46,33 @@ from regelum.core._base import (
     _node_input_path,
     _node_output_path,
     _normalize_output_path,
+    _resolve_annotations,
+    _resolve_class_annotations,
     _resolve_lazy_source,
+    _signature,
     _source_path,
     _z3_variable_for_type,
     terminate,
 )
+
+
+@dataclass
+class CheckResult:
+    issues: list[CompileIssue] = field(default_factory=list)
+    not_verified: list[CompileIssue] = field(default_factory=list)
+
+    @property
+    def status(self) -> str:
+        if self.issues:
+            return "failed"
+        if self.not_verified:
+            return "not_verified"
+        return "verified"
+
+    def add_not_verified(self, location: str, message: str) -> None:
+        issue = CompileIssue(location=location, message=message)
+        if issue not in self.not_verified:
+            self.not_verified.append(issue)
 
 
 def compile_nodes(
@@ -173,7 +199,11 @@ def _required_initial_issues(
     return [
         CompileIssue(
             location=source_path,
-            message=(f"state variable initial value is required before first read by {readers}"),
+            message=(
+                f"state variable {source_path!r} has no initial value and is read "
+                f"before it is written by {readers}; declare an initial value with "
+                "rg.var(init=...) or pass initial_state"
+            ),
         )
         for source_path, readers in required_initial_state_vars.items()
     ]
@@ -337,6 +367,7 @@ def _effective_transition_list(
                     predicate=ConstExpr(True),
                     target=transition.target,
                     name=transition.name,
+                    kind=transition.kind,
                 ),
             )
 
@@ -351,6 +382,7 @@ def _effective_transition_list(
                     predicate=ConstExpr(True),
                     target=transition.target,
                     name=transition.name,
+                    kind=transition.kind,
                 ),
             )
         if transition.kind == "if":
@@ -376,9 +408,17 @@ def _effective_transition_list(
                 predicate=predicate,
                 target=transition.target,
                 name=transition.name,
+                callable_name=_callable_guard_name(transition.predicate),
+                kind=transition.kind,
             )
         )
     return tuple(effective)
+
+
+def _callable_guard_name(predicate: Guard) -> str | None:
+    if isinstance(predicate, Expr):
+        return None
+    return getattr(predicate, "__name__", type(predicate).__name__)
 
 
 def _guard_after_previous_failed(predicate: Guard, previous: tuple[Guard, ...]) -> Guard:
@@ -463,7 +503,7 @@ def _resolve_guard_variable_path(
 
 def _run_requires_inputs(node: Node) -> bool:
     try:
-        signature = inspect.signature(node.update)
+        signature = _signature(node.update)
     except (TypeError, ValueError):
         return True
     state_parameter_names = set(node.__class__._update_state_parameter_names)
@@ -587,15 +627,20 @@ def _check_continuous_phase_contract(
     *,
     initial_phase: str,
     max_phase_steps: int,
-) -> list[CompileIssue]:
+) -> CheckResult:
+    result = CheckResult()
     continuous_phases = {phase.name for phase in phases if _is_continuous_phase(phase)}
     if not continuous_phases:
-        return []
+        return result
     if len(continuous_phases) != 1:
-        return []
+        return result
     phase_map = {phase.name: phase for phase in phases}
     if initial_phase not in phase_map:
-        return []
+        result.add_not_verified(
+            "phases",
+            "continuous phase contract not verified: initial phase is not declared",
+        )
+        return result
 
     output_types = _output_types(nodes)
     output_types[f"{SYSTEM_CLOCK}.tick"] = int
@@ -605,29 +650,42 @@ def _check_continuous_phase_contract(
     initial_bindings: dict[str, Any] = {}
     initial_constraints: list[z3.BoolRef] = []
 
-    issues: list[CompileIssue] = []
     stack: list[tuple[str, int, int, dict[str, Any], list[z3.BoolRef], tuple[str, ...]]] = [
         (initial_phase, 0, 0, initial_bindings, initial_constraints, ())
     ]
     while stack:
         phase_name, depth, continuous_count, bindings, constraints, path = stack.pop()
         if depth >= max_phase_steps:
+            result.add_not_verified(
+                "phases",
+                "continuous phase contract not verified: path exploration budget "
+                f"max_phase_steps={max_phase_steps} exhausted",
+            )
             continue
         phase = phase_map[phase_name]
         next_count = continuous_count + int(phase.name in continuous_phases)
         next_path = (*path, phase.name)
         if next_count > 1:
-            issue = _continuous_contract_issue(
-                "path can reach a continuous phase more than once",
-                next_path,
-                output_types,
-                domains,
-                bindings,
-                constraints,
-            )
-            if issue is not None:
-                issues.append(issue)
-                return issues
+            try:
+                violation, unknown = _continuous_contract_issue(
+                    "path can reach a continuous phase more than once",
+                    next_path,
+                    output_types,
+                    domains,
+                    bindings,
+                    constraints,
+                )
+            except Exception as exc:
+                result.add_not_verified(
+                    " -> ".join(next_path),
+                    f"continuous phase contract not verified: check failed: {exc}",
+                )
+                continue
+            if violation is not None:
+                result.issues.append(violation)
+                return result
+            if unknown is not None:
+                result.add_not_verified(unknown.location, unknown.message)
             continue
 
         phase_bindings = dict(bindings)
@@ -643,24 +701,20 @@ def _check_continuous_phase_contract(
                 constraints=phase_constraints,
             )
         except Exception as exc:
-            return [
-                CompileIssue(
-                    location=phase.name,
-                    message=f"continuous phase contract check failed: {exc}",
-                )
-            ]
+            result.add_not_verified(
+                phase.name,
+                f"continuous phase contract not verified: check failed: {exc}",
+            )
+            return result
 
         for transition in _effective_transitions(phase):
             if not isinstance(transition.predicate, Expr):
-                return [
-                    CompileIssue(
-                        location=f"{phase.name}.{transition.name}",
-                        message=(
-                            "continuous phase contract cannot be proven with "
-                            "non-symbolic transition guards"
-                        ),
-                    )
-                ]
+                result.add_not_verified(
+                    f"{phase.name}.{transition.name}",
+                    "continuous phase contract not verified: cannot be proven with "
+                    "non-symbolic transition guards",
+                )
+                return result
             target = _phase_ref_name(transition.target)
             transition_bindings = dict(phase_bindings)
             transition_constraints = list(phase_constraints)
@@ -673,28 +727,50 @@ def _check_continuous_phase_contract(
                     constraints=transition_constraints,
                 )
             except Exception as exc:
-                return [
-                    CompileIssue(
-                        location=f"{phase.name}.{transition.name}",
-                        message=f"continuous phase contract check failed: {exc}",
-                    )
-                ]
+                result.add_not_verified(
+                    f"{phase.name}.{transition.name}",
+                    f"continuous phase contract not verified: check failed: {exc}",
+                )
+                return result
             transition_constraints.append(predicate)
-            if not _z3_constraints_satisfiable(transition_constraints):
+            try:
+                constraint_status = _z3_constraints_status(transition_constraints)
+            except Exception as exc:
+                result.add_not_verified(
+                    f"{phase.name}.{transition.name}",
+                    f"continuous phase contract not verified: check failed: {exc}",
+                )
+                continue
+            if constraint_status == "unknown":
+                result.add_not_verified(
+                    f"{phase.name}.{transition.name}",
+                    "continuous phase contract not verified: solver UNKNOWN",
+                )
+                continue
+            if constraint_status != "sat":
                 continue
             if target is None:
                 if next_count != 1:
-                    issue = _continuous_contract_issue(
-                        "path can terminate without reaching a continuous phase",
-                        next_path,
-                        output_types,
-                        domains,
-                        transition_bindings,
-                        transition_constraints,
-                    )
-                    if issue is not None:
-                        issues.append(issue)
-                        return issues
+                    try:
+                        violation, unknown = _continuous_contract_issue(
+                            "path can terminate without reaching a continuous phase",
+                            next_path,
+                            output_types,
+                            domains,
+                            transition_bindings,
+                            transition_constraints,
+                        )
+                    except Exception as exc:
+                        result.add_not_verified(
+                            " -> ".join(next_path),
+                            f"continuous phase contract not verified: check failed: {exc}",
+                        )
+                        continue
+                    if violation is not None:
+                        result.issues.append(violation)
+                        return result
+                    if unknown is not None:
+                        result.add_not_verified(unknown.location, unknown.message)
                 continue
             if target in phase_map:
                 stack.append(
@@ -707,7 +783,7 @@ def _check_continuous_phase_contract(
                         next_path,
                     )
                 )
-    return issues
+    return result
 
 
 def _havoc_phase_writes(
@@ -764,10 +840,15 @@ def _z3_guard_for_transition(
     raise TypeError("transition guard did not compile to a z3 Bool expression")
 
 
-def _z3_constraints_satisfiable(constraints: list[z3.BoolRef]) -> bool:
+def _z3_constraints_status(constraints: list[z3.BoolRef]) -> str:
     solver = z3.Solver()
     solver.add(*constraints)
-    return solver.check() == z3.sat
+    outcome = solver.check()
+    if outcome == z3.sat:
+        return "sat"
+    if outcome == z3.unsat:
+        return "unsat"
+    return "unknown"
 
 
 def _continuous_contract_issue(
@@ -777,18 +858,35 @@ def _continuous_contract_issue(
     domains: dict[str, tuple[Any, ...]],
     bindings: dict[str, Any],
     constraints: list[z3.BoolRef],
-) -> CompileIssue | None:
+) -> tuple[CompileIssue | None, CompileIssue | None]:
     solver = z3.Solver()
     solver.add(*constraints)
-    if solver.check() != z3.sat:
-        return None
+    outcome = solver.check()
+    location = " -> ".join(path)
+    if outcome == z3.unknown:
+        reason = getattr(solver, "reason_unknown", lambda: "unknown")()
+        return (
+            None,
+            CompileIssue(
+                location=location,
+                message=(
+                    "continuous phase contract not verified: solver UNKNOWN "
+                    f"while checking {message!r} ({reason})"
+                ),
+            ),
+        )
+    if outcome != z3.sat:
+        return None, None
     ctx = Z3Context(output_types, domains=domains, bindings=bindings)
-    return CompileIssue(
-        location=" -> ".join(path),
-        message=(
-            f"continuous phase contract violation: {message}; "
-            f"witness={_model_snapshot(solver.model(), ctx, limit=16)}"
+    return (
+        CompileIssue(
+            location=location,
+            message=(
+                f"continuous phase contract violation: {message}; "
+                f"witness={_model_snapshot(solver.model(), ctx, limit=16)}"
+            ),
         ),
+        None,
     )
 
 
@@ -809,25 +907,59 @@ def _schedule_warnings(
     requested_base_dt: BaseTimeStep,
     continuous: bool,
     explicit_dts: tuple[Fraction, ...],
+    has_nodes_without_dt: bool,
 ) -> list[CompileIssue]:
+    warnings: list[CompileIssue] = []
+    if requested_base_dt == "auto" and base_dt != Fraction(1, 1) and has_nodes_without_dt:
+        warnings.append(
+            CompileIssue(
+                location="base_dt",
+                message=(
+                    f"nodes without dt run every base_dt={base_dt}; set dt explicitly "
+                    "to keep the previous schedule"
+                ),
+            )
+        )
+        return warnings
     if continuous or not explicit_dts:
-        return []
+        return warnings
+    # base_dt="auto" resolves to the GCD of the explicit node dt values, so only
+    # an explicit base_dt can be finer than that GCD and create idle ticks.
     common = _gcd_fraction(explicit_dts)
-    if common <= base_dt:
-        return []
-    if requested_base_dt == "auto":
-        message = (
-            f'discrete-only system uses base_dt=1 for base_dt="auto", but all explicit '
-            f"node dt values are multiples of {common}; this creates idle ticks. "
-            f"Set base_dt={common!s} to compress the schedule."
+    if requested_base_dt == "auto" or common <= base_dt:
+        return warnings
+    message = (
+        f"explicit base_dt={base_dt} creates idle ticks because all explicit node dt "
+        f'values are multiples of {common}. Set base_dt={common!s} (or base_dt="auto") '
+        "if this is not intentional."
+    )
+    warnings.append(CompileIssue(location="base_dt", message=message))
+    return warnings
+
+
+def _ode_system_dt_warnings(
+    nodes: tuple[Node, ...],
+    *,
+    base_dt: Fraction,
+) -> list[CompileIssue]:
+    warnings: list[CompileIssue] = []
+    for node in nodes:
+        if not _is_ode_system(node):
+            continue
+        ode_dt = _ode_system_dt(node)
+        if ode_dt == base_dt:
+            continue
+        warnings.append(
+            CompileIssue(
+                location=node.node_id,
+                message=(
+                    f"ODESystem.dt={ode_dt} differs from base_dt={base_dt}; "
+                    "ODESystem.dt only contributes to the time grid; the continuous "
+                    f"phase integrates over base_dt={base_dt} every tick"
+                ),
+            )
         )
-    else:
-        message = (
-            f"explicit base_dt={base_dt} creates idle ticks because all explicit node dt "
-            f"values are multiples of {common}. Set base_dt={common!s} if this is not "
-            "intentional."
-        )
-    return [CompileIssue(location="base_dt", message=message)]
+    return warnings
 
 
 def _phase_ref_name(phase_ref: PhaseRef) -> str | None:
@@ -897,18 +1029,18 @@ def _topological_order(
     return tuple(schedule)
 
 
-def _check_c2star(
+def _check_c2star_checks(
     phases: tuple[Phase, ...],
     nodes: tuple[Node, ...],
     *,
     depth: int | None,
     max_depth: int,
-) -> list[CompileIssue]:
+) -> list[tuple[str, CheckResult]]:
     """Certify bounded residence in every cyclic phase SCC under F_max.
 
-    Only UNSAT certifies termination. SAT describes an arbitrary SCC entry,
-    not necessarily a reachable tick state; UNKNOWN is always inconclusive.
-    Depths count transitions, not cycle traversals.
+    Only UNSAT certifies termination. SAT at the finite stopping bound, SAT
+    below it or without a bound, UNKNOWN, and unsupported encodings are
+    reported as not verified. Depths count transitions, not cycle traversals.
     """
     for name, value in (("depth", depth), ("max_depth", max_depth)):
         if value is None and name == "depth":
@@ -918,10 +1050,11 @@ def _check_c2star(
     phase_map = {phase.name: phase for phase in phases}
     output_types = _output_types(nodes)
     domains = _finite_domains_by_path(nodes)
-    issues: list[CompileIssue] = []
+    results: list[tuple[str, CheckResult]] = []
     for component in _cyclic_sccs(list(phase_map), _phase_transition_edges(phases)):
+        location = "SCC {" + ", ".join(component) + "}"
         try:
-            issue = _check_scc_paths(
+            result = _check_scc_paths(
                 component,
                 phase_map,
                 output_types,
@@ -930,13 +1063,34 @@ def _check_c2star(
                 max_depth=max_depth,
             )
         except (KeyError, TypeError, ValueError, z3.Z3Exception) as exc:
-            issue = CompileIssue(
-                location="SCC {" + ", ".join(component) + "}",
-                message=f"C2* inconclusive: unsupported symbolic encoding ({exc})",
+            result = CheckResult()
+            result.add_not_verified(
+                location,
+                f"C2* not verified: unsupported symbolic encoding ({exc})",
             )
-        if issue is not None:
-            issues.append(issue)
-    return issues
+        check_name = "C2*:{" + ", ".join(component) + "}"
+        results.append((check_name, result))
+    return results
+
+
+def _check_c2star(
+    phases: tuple[Phase, ...],
+    nodes: tuple[Node, ...],
+    *,
+    depth: int | None,
+    max_depth: int,
+) -> list[CompileIssue]:
+    """Compatibility wrapper returning both failed and not-verified entries."""
+    return [
+        issue
+        for _, result in _check_c2star_checks(
+            phases,
+            nodes,
+            depth=depth,
+            max_depth=max_depth,
+        )
+        for issue in (*result.issues, *result.not_verified)
+    ]
 
 
 def _phase_transition_edges(phases: tuple[Phase, ...]) -> list[tuple[str, str]]:
@@ -1036,8 +1190,9 @@ def _check_scc_paths(
     *,
     depth: int | None,
     max_depth: int,
-) -> CompileIssue | None:
+) -> CheckResult:
     location = "SCC {" + ", ".join(component) + "}"
+    result = CheckResult()
     internal = [
         (source, _phase_ref_name(t.target), t.predicate)
         for source in component
@@ -1045,10 +1200,11 @@ def _check_scc_paths(
         if _phase_ref_name(t.target) in component
     ]
     if any(not isinstance(guard, Expr) for _, _, guard in internal):
-        return CompileIssue(
-            location=location,
-            message="C2* inconclusive: cannot check non-symbolic internal guards",
+        result.add_not_verified(
+            location,
+            "C2* not verified: cannot check non-symbolic internal guards",
         )
+        return result
     guards = [(source, target, cast(Expr, guard)) for source, target, guard in internal]
     guard_vars = frozenset().union(*(g.variables for _, _, g in guards))
     writes = {
@@ -1102,23 +1258,29 @@ def _check_scc_paths(
                 )
             )
         solver.add(z3.Or(*branches))
-        result = solver.check()
-        if result == z3.unsat:
-            return None
-        if result == z3.unknown:
-            return CompileIssue(
-                location=location,
-                message=f"C2* inconclusive at depth {step}: solver UNKNOWN ({solver.reason_unknown()})",
+        outcome = solver.check()
+        if outcome == z3.unsat:
+            return result
+        if outcome == z3.unknown:
+            result.add_not_verified(
+                location,
+                f"C2* not verified at depth {step}: solver UNKNOWN ({solver.reason_unknown()})",
             )
+            return result
         state, current = post, following
     if bound is not None and limit >= bound:
-        detail = (
-            f"SAT at finite bound N_S={bound}; infinite local residence is possible, "
-            "but global nontermination requires a reachable entry"
+        result.add_not_verified(
+            location,
+            f"C2*: path of length N_S={bound} exists in the declared-interface "
+            "abstraction; termination not certified",
         )
     else:
-        detail = f"SAT through depth {limit}; checking budget exhausted, termination unproved"
-    return CompileIssue(location=location, message=f"C2*: {detail}")
+        detail = (
+            f"C2* not verified: SAT through depth {limit}; "
+            "checking budget exhausted, termination unproved"
+        )
+        result.add_not_verified(location, detail)
+    return result
 
 
 def _check_c3_for_phase(
@@ -1126,111 +1288,165 @@ def _check_c3_for_phase(
     nodes: tuple[Node, ...],
     *,
     max_states: int = 4096,
-) -> list[CompileIssue]:
+) -> CheckResult:
+    result = CheckResult()
     if not phase.transitions:
-        return []
+        return result
     effective_transitions = _effective_transitions(phase)
     if all(isinstance(transition.predicate, Expr) for transition in effective_transitions):
         return _check_c3_for_phase_with_z3(phase, nodes, effective_transitions)
-    issues: list[CompileIssue] = []
-    samples = _state_samples(nodes, max_states=max_states)
+    samples, unsampled_paths = _state_samples(nodes, max_states=max_states)
     if samples is None:
-        return [
-            CompileIssue(
-                location=phase.name,
-                message=f"C3 check skipped: finite state sample exceeds {max_states}",
-            )
-        ]
+        result.add_not_verified(
+            phase.name,
+            f"C3 not verified: callable guards need a finite state sample, but the "
+            f"product of finite state domains exceeds {max_states} states",
+        )
+        return result
 
-    for state in samples:
+    unsampled = frozenset((*unsampled_paths, *SYSTEM_OUTPUTS))
+    has_symbolic = any(
+        transition.callable_name is None and transition.kind in ("if", "elseif")
+        for transition in effective_transitions
+    )
+    has_callable = any(transition.callable_name is not None for transition in effective_transitions)
+    mixed_chain = has_symbolic and has_callable
+    # One entry per transition; an Else/ElseIf guard that fails only because it
+    # negates an earlier guard repeats that guard's reason and is not listed again.
+    reported_transitions: set[str] = set()
+    reported_reasons: set[str] = set()
+    for values in samples:
         enabled: list[str] = []
+        unevaluable = False
+        chain_failed = False
         for transition in effective_transitions:
+            if transition.kind == "if":
+                chain_failed = False
+            context = _guard_context(transition, mixed_chain)
+            state = _SampledState(values, unsampled)
+            reason: str | None = None
             try:
-                if _evaluate_guard(transition.predicate, state):
-                    enabled.append(transition.name)
-            except KeyError:
-                return []
+                enabled_flag = _evaluate_guard(transition.predicate, cast(StateSnapshot, state))
             except Exception as exc:
-                issues.append(
-                    CompileIssue(
-                        location=f"{phase.name}.{transition.name}",
-                        message=f"C3 predicate failed during compile check: {exc}",
-                    )
-                )
+                reason = _unevaluable_guard_message(exc, unsampled, **context)
+            else:
+                unsafe_read = state.first_unsafe_read()
+                if unsafe_read is not None:
+                    reason = _guard_read_message(unsafe_read, unsampled, **context)
+                elif enabled_flag:
+                    enabled.append(transition.name)
+            if reason is None:
+                if transition.kind in ("if", "elseif"):
+                    chain_failed = False
                 continue
+            unevaluable = True
+            if transition.kind == "else" and chain_failed:
+                continue
+            if transition.kind in ("if", "elseif"):
+                chain_failed = True
+            if transition.name in reported_transitions or reason in reported_reasons:
+                continue
+            reported_transitions.add(transition.name)
+            reported_reasons.add(reason)
+            result.add_not_verified(f"{phase.name}.{transition.name}", reason)
+        if unevaluable:
+            continue
         if len(enabled) != 1:
-            issues.append(
+            result.issues.append(
                 CompileIssue(
                     location=phase.name,
                     message=(
                         "C3 violation: expected exactly one enabled transition, "
-                        f"got {enabled or ['none']} at state {state}"
+                        f"got {enabled or ['none']} at state {values}"
                     ),
                 )
             )
             break
-    return issues
+    return result
 
 
 def _check_c3_for_phase_with_z3(
     phase: Phase,
     nodes: tuple[Node, ...],
     transitions: tuple[EffectiveTransition, ...],
-) -> list[CompileIssue]:
+) -> CheckResult:
+    result = CheckResult()
     output_types = _output_types(nodes)
     output_types[f"{SYSTEM_CLOCK}.tick"] = int
     output_types[f"{SYSTEM_CLOCK}.time"] = float
     domains = _finite_domains_by_path(nodes)
     ctx = Z3Context(output_types, domains=domains)
-    try:
-        predicates = [cast(Expr, transition.predicate).to_z3(ctx) for transition in transitions]
-    except Exception as exc:
-        return [
-            CompileIssue(
-                location=phase.name,
-                message=f"C3 z3 check failed: {exc}",
-            )
-        ]
-
-    issues: list[CompileIssue] = []
     guard_vars = frozenset().union(
         *[cast(Expr, transition.predicate).variables for transition in transitions]
     )
-    for left_index, left in enumerate(predicates):
-        for right_index, right in enumerate(predicates[left_index + 1 :], left_index + 1):
-            solver = z3.Solver()
-            solver.add(*ctx.domain_constraints(guard_vars))
-            solver.add(left)
-            solver.add(right)
-            if solver.check() == z3.sat:
-                left_transition = transitions[left_index]
-                right_transition = transitions[right_index]
-                issues.append(
-                    CompileIssue(
-                        location=phase.name,
-                        message=(
-                            "C3 violation: transitions "
-                            f"{left_transition.name!r} and {right_transition.name!r} "
-                            f"overlap at state {_model_snapshot(solver.model(), ctx)}"
-                        ),
-                    )
-                )
-                return issues
-
-    solver = z3.Solver()
-    solver.add(*ctx.domain_constraints(guard_vars))
-    solver.add(z3.Not(z3.Or(*predicates)))
-    if solver.check() == z3.sat:
-        issues.append(
-            CompileIssue(
-                location=phase.name,
-                message=(
-                    "C3 violation: no transition is enabled at state "
-                    f"{_model_snapshot(solver.model(), ctx)}"
-                ),
-            )
+    try:
+        predicates = [cast(Expr, transition.predicate).to_z3(ctx) for transition in transitions]
+        domain_constraints = ctx.domain_constraints(guard_vars)
+    except Exception as exc:
+        result.add_not_verified(
+            phase.name,
+            f"C3 not verified: symbolic encoding failed: {exc}",
         )
-    return issues
+        return result
+
+    try:
+        for left_index, left in enumerate(predicates):
+            for right_index, right in enumerate(predicates[left_index + 1 :], left_index + 1):
+                solver = z3.Solver()
+                solver.add(*domain_constraints)
+                solver.add(left)
+                solver.add(right)
+                outcome = solver.check()
+                if outcome == z3.sat:
+                    left_transition = transitions[left_index]
+                    right_transition = transitions[right_index]
+                    result.issues.append(
+                        CompileIssue(
+                            location=phase.name,
+                            message=(
+                                "C3 violation: transitions "
+                                f"{left_transition.name!r} and {right_transition.name!r} "
+                                f"overlap at state {_model_snapshot(solver.model(), ctx)}"
+                            ),
+                        )
+                    )
+                    return result
+                if outcome == z3.unknown:
+                    left_transition = transitions[left_index]
+                    right_transition = transitions[right_index]
+                    result.add_not_verified(
+                        phase.name,
+                        "C3 not verified: solver UNKNOWN while checking overlap of "
+                        f"{left_transition.name!r} and {right_transition.name!r} "
+                        f"({solver.reason_unknown()})",
+                    )
+
+        solver = z3.Solver()
+        solver.add(*domain_constraints)
+        solver.add(z3.Not(z3.Or(*predicates)))
+        outcome = solver.check()
+        if outcome == z3.sat:
+            result.issues.append(
+                CompileIssue(
+                    location=phase.name,
+                    message=(
+                        "C3 violation: no transition is enabled at state "
+                        f"{_model_snapshot(solver.model(), ctx)}"
+                    ),
+                )
+            )
+        elif outcome == z3.unknown:
+            result.add_not_verified(
+                phase.name,
+                "C3 not verified: solver UNKNOWN while checking guard coverage "
+                f"({solver.reason_unknown()})",
+            )
+    except Exception as exc:
+        result.add_not_verified(
+            phase.name,
+            f"C3 not verified: symbolic check failed: {exc}",
+        )
+    return result
 
 
 def _model_snapshot(
@@ -1250,20 +1466,153 @@ def _model_snapshot(
     return snapshot
 
 
+def _annotation_resolution_issue(
+    node_cls: type[Node],
+    field: str,
+    annotation: Any,
+    error: Exception,
+) -> CompileIssue:
+    return CompileIssue(
+        location=f"{node_cls.__name__}.{field}",
+        message=(
+            f"type annotation {annotation!r} could not be resolved "
+            f"({type(error).__name__}: {error})"
+        ),
+    )
+
+
+def _namespace_annotation_issues(
+    node_cls: type[Node],
+    namespace_cls: type[NodeInputs] | type[NodeState] | None,
+    globalns: dict[str, Any],
+) -> list[CompileIssue]:
+    if namespace_cls is None:
+        return []
+    _, errors = _resolve_class_annotations(
+        namespace_cls,
+        localns={node_cls.__name__: node_cls},
+    )
+    return [
+        _annotation_resolution_issue(node_cls, name, annotation, error)
+        for name, annotation, error in errors
+    ]
+
+
+def _method_annotation_issues(
+    node_cls: type[Node],
+    method: Any,
+    method_name: str,
+    globalns: dict[str, Any],
+    localns: dict[str, Any],
+) -> list[CompileIssue]:
+    try:
+        signature = _signature(method)
+    except (TypeError, ValueError):
+        return []
+    annotations: dict[str, Any] = {}
+    for name, parameter in signature.parameters.items():
+        if name == "self" or parameter.annotation is inspect.Parameter.empty:
+            continue
+        annotations[f"{method_name}.{name}"] = parameter.annotation
+    if signature.return_annotation is not inspect.Signature.empty:
+        annotations[f"{method_name}.return"] = signature.return_annotation
+    _, errors = _resolve_annotations(
+        annotations,
+        globalns=_callable_globals(method, globalns),
+        localns=localns,
+    )
+    return [
+        _annotation_resolution_issue(node_cls, field, annotation, error)
+        for field, annotation, error in errors
+    ]
+
+
+def _update_annotation_localns(node_cls: type[Node]) -> dict[str, Any]:
+    localns: dict[str, Any] = {node_cls.__name__: node_cls}
+    input_namespace_name = node_cls._input_namespace_name
+    input_namespace_cls = node_cls._input_namespace_cls
+    if input_namespace_name is not None and input_namespace_cls is not None:
+        localns[input_namespace_name] = input_namespace_cls
+    state_namespace_name = node_cls._state_namespace_name
+    state_namespace_cls = node_cls._state_namespace_cls
+    if state_namespace_name is not None and state_namespace_cls is not None:
+        localns[state_namespace_name] = state_namespace_cls
+    if state_namespace_cls is not None:
+        localns["State"] = state_namespace_cls
+    return localns
+
+
+def _dstate_annotation_localns(node_cls: type[Node]) -> dict[str, Any]:
+    localns: dict[str, Any] = {node_cls.__name__: node_cls}
+    input_namespace_cls = node_cls._input_namespace_cls
+    if input_namespace_cls is not None:
+        localns["Inputs"] = input_namespace_cls
+        if node_cls._input_namespace_name is not None:
+            localns[node_cls._input_namespace_name] = input_namespace_cls
+    state_namespace_cls = node_cls._state_namespace_cls
+    if state_namespace_cls is not None:
+        localns["State"] = state_namespace_cls
+        if node_cls._state_namespace_name is not None:
+            localns[node_cls._state_namespace_name] = state_namespace_cls
+    return localns
+
+
+def _annotation_resolution_issues(nodes: tuple[Node, ...]) -> list[CompileIssue]:
+    issues: list[CompileIssue] = []
+    seen: set[type[Node]] = set()
+    for node in nodes:
+        node_cls = node.__class__
+        if node_cls in seen:
+            continue
+        seen.add(node_cls)
+        module = sys.modules.get(node_cls.__module__)
+        globalns = vars(module) if module is not None else {}
+        issues.extend(
+            _namespace_annotation_issues(node_cls, node_cls._input_namespace_cls, globalns)
+        )
+        issues.extend(
+            _namespace_annotation_issues(node_cls, node_cls._output_namespace_cls, globalns)
+        )
+        update = getattr(node_cls, "update", None)
+        if update is not None:
+            issues.extend(
+                _method_annotation_issues(
+                    node_cls,
+                    update,
+                    "update",
+                    globalns,
+                    _update_annotation_localns(node_cls),
+                )
+            )
+        if getattr(node_cls, "_state_vars", None) is not None and hasattr(node_cls, "dstate"):
+            issues.extend(
+                _method_annotation_issues(
+                    node_cls,
+                    node_cls.dstate,
+                    "dstate",
+                    globalns,
+                    _dstate_annotation_localns(node_cls),
+                )
+            )
+    return issues
+
+
+def _state_type_hints(node_cls: type[Node]) -> dict[str, Any]:
+    namespace_cls = node_cls._output_namespace_cls
+    if namespace_cls is None:
+        return {}
+    hints, _ = _resolve_class_annotations(
+        namespace_cls,
+        localns={node_cls.__name__: node_cls},
+    )
+    return hints
+
+
 def _output_types(nodes: tuple[Node, ...]) -> dict[str, type[Any]]:
     types: dict[str, type[Any]] = {}
     for node in nodes:
         node_cls = node.__class__
-        module = sys.modules[node_cls.__module__]
-        try:
-            hints = get_type_hints(
-                node_cls._output_namespace_cls,
-                globalns=vars(module),
-                localns={node_cls.__name__: node_cls},
-                include_extras=True,
-            )
-        except Exception:
-            hints = {}
+        hints = _state_type_hints(node_cls)
         for name, output in node_cls._outputs.items():
             annotation = hints.get(name)
             types[_node_output_path(node, output)] = _base_type(annotation)
@@ -1296,12 +1645,150 @@ def _base_type(annotation: Any) -> type[Any]:
     return object
 
 
+class _SampledState(Mapping[str, Any]):
+    """Read-only state mapping used by the sampled C3 check of callable guards.
+
+    Every key access is recorded in the mapping itself, so a read of a variable
+    that has no finite domain (or a ``Clock`` output) is detected even when the
+    guard catches the ``KeyError`` or reads through iteration, views, ``copy()``
+    or ``dict()``.
+    """
+
+    def __init__(self, values: dict[str, Any], unsampled: frozenset[str]) -> None:
+        self._values = dict(values)
+        self._unsampled = unsampled
+        self._reads: list[Any] = []
+
+    def _record(self, key: Any) -> None:
+        if key not in self._reads:
+            self._reads.append(key)
+
+    def _unsampled_in_order(self) -> list[str]:
+        state_keys = sorted(self._unsampled - SYSTEM_OUTPUTS)
+        clock_keys = sorted(self._unsampled & SYSTEM_OUTPUTS)
+        return [*state_keys, *clock_keys]
+
+    def _all_keys(self) -> list[str]:
+        return [*self._values, *self._unsampled_in_order()]
+
+    def __getitem__(self, key: str) -> Any:
+        self._record(key)
+        if key in self._unsampled:
+            raise KeyError(key)
+        return self._values[key]
+
+    def __iter__(self) -> Iterator[str]:
+        for key in self._all_keys():
+            self._record(key)
+            yield key
+
+    def __len__(self) -> int:
+        return len(self._values) + len(self._unsampled)
+
+    def __contains__(self, key: object) -> bool:
+        self._record(key)
+        if key in self._unsampled:
+            raise KeyError(key)
+        return key in self._values
+
+    def get(self, key: str, default: Any = None) -> Any:
+        self._record(key)
+        if key in self._unsampled:
+            raise KeyError(key)
+        return self._values.get(key, default)
+
+    def setdefault(self, key: str, default: Any = None) -> Any:
+        self._record(key)
+        if key in self._unsampled:
+            raise KeyError(key)
+        return self._values.get(key, default)
+
+    def copy(self) -> dict[str, Any]:
+        for key in self._all_keys():
+            self._record(key)
+        unsampled = self._unsampled_in_order()
+        if unsampled:
+            raise KeyError(unsampled[0])
+        return dict(self._values)
+
+    def first_unsafe_read(self) -> Any | None:
+        for key in self._reads:
+            if key in self._unsampled or key not in self._values:
+                return key
+        return None
+
+
+def _guard_context(
+    transition: EffectiveTransition,
+    mixed_chain: bool,
+) -> dict[str, Any]:
+    if transition.callable_name is not None:
+        if not mixed_chain:
+            return {}
+        return {"guard_kind": "callable", "guard_name": transition.callable_name}
+    if transition.kind == "else":
+        return {"guard_kind": "symbolic"}
+    if not mixed_chain:
+        return {}
+    return {"guard_kind": "symbolic"}
+
+
+def _guard_subject(guard_kind: str | None, guard_name: str | None) -> str:
+    if guard_kind == "callable":
+        if guard_name is not None:
+            return f"callable guard {guard_name!r} "
+        return "callable guard "
+    return "guard "
+
+
+def _guard_read_message(
+    key: Any,
+    unsampled: frozenset[str],
+    *,
+    guard_kind: str | None = None,
+    guard_name: str | None = None,
+) -> str:
+    subject = _guard_subject(guard_kind, guard_name)
+    if key in SYSTEM_OUTPUTS:
+        return (
+            f"C3 not verified: {subject}reads {key!r}, which changes from tick to tick "
+            "and is not part of the finite state sample"
+        )
+    if key in unsampled:
+        advice = (
+            "; declare a finite domain for it"
+            if guard_kind is not None
+            else "; declare a finite domain for it or use a symbolic rg.V(...) guard"
+        )
+        return f"C3 not verified: {subject}reads {key!r}, which has no finite domain{advice}"
+    return f"C3 not verified: {subject}reads unknown state variable {key!r}"
+
+
+def _unevaluable_guard_message(
+    exc: Exception,
+    unsampled: frozenset[str],
+    *,
+    guard_kind: str | None = None,
+    guard_name: str | None = None,
+) -> str:
+    if isinstance(exc, KeyError) and exc.args:
+        return _guard_read_message(
+            exc.args[0],
+            unsampled,
+            guard_kind=guard_kind,
+            guard_name=guard_name,
+        )
+    subject = _guard_subject(guard_kind, guard_name)
+    return f"C3 not verified: {subject}raised {type(exc).__name__}: {exc}"
+
+
 def _state_samples(
     nodes: tuple[Node, ...],
     *,
     max_states: int,
-) -> list[StateSnapshot] | None:
+) -> tuple[list[StateSnapshot] | None, tuple[str, ...]]:
     entries: list[tuple[str, tuple[Any, ...]]] = []
+    omitted: list[str] = []
     state_count = 1
     domains_by_path = _finite_domains_by_path(nodes)
     for node in nodes:
@@ -1309,12 +1796,14 @@ def _state_samples(
             path = _node_output_path(node, output)
             domain = domains_by_path.get(path)
             if domain is None:
+                omitted.append(path)
                 continue
             state_count *= len(domain)
             if state_count > max_states:
-                return None
+                return None, tuple(omitted)
             entries.append((path, domain))
 
     keys = [key for key, _ in entries]
     domains = [domain for _, domain in entries]
-    return [dict(zip(keys, values, strict=True)) for values in product(*domains)]
+    samples = [dict(zip(keys, values, strict=True)) for values in product(*domains)]
+    return samples, tuple(omitted)

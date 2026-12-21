@@ -340,8 +340,13 @@ connection.
 System state stores state variable values.
 Inputs read either values produced earlier in the same phase or values already
 present in state.
-An state variable needs an initial value when it may be read before the first time its
-node runs.
+A state variable needs an initial value when it may be read before the first time its
+node runs. That includes inputs that read a variable from a later phase, self-read
+inputs, and any state variable consumed by a previous-State parameter of `update`,
+because `update` receives all of the node's state variables from the start of the
+tick. Compilation reports a missing initial value as an issue naming the node, the
+state variable and the reading input or parameter, and suggests declaring it with
+`rg.var(init=...)` or passing `initial_state`.
 
 ```python
 class MediaSession(rg.Node):
@@ -557,6 +562,7 @@ Custom constructors should forward `name` to `Node`.
 - Class-level references must resolve to exactly one producer.
 - Use instance-bound references or `port(...).connect(...)` to remove
   ambiguity.
-- Previous-state variables need initial values.
+- Previous-state variables need initial values; compilation reports missing ones
+  before the first tick.
 - Intermediate state variables may omit initial values.
 - Mutable defaults should use callables.

@@ -98,12 +98,32 @@ def test_previous_state_requires_initial_value_or_initial_state() -> None:
             return self.State(count=prev_state.count + 1)
 
     counter = Counter()
-    system = _single_phase_system(counter)
+    with pytest.raises(rg.CompileError) as exc_info:
+        _single_phase_system(counter)
 
-    with pytest.raises(RuntimeError, match="define var\\(init=\\.\\.\\.\\) or pass initial_state"):
-        system.step()
+    report = exc_info.value.report
+    assert not report.ok
+    assert report.required_initial_state_vars == {"Counter.count": ("Counter.update(prev_state)",)}
+    assert [(issue.location, issue.message) for issue in report.issues] == [
+        (
+            "Counter.count",
+            "state variable 'Counter.count' has no initial value and is read before it "
+            "is written by ('Counter.update(prev_state)',); declare an initial value with "
+            "rg.var(init=...) or pass initial_state",
+        )
+    ]
 
-    system.reset(initial_state={counter.State.count: 10})
+    system = rg.PhasedReactiveSystem(
+        phases=[
+            rg.Phase(
+                "tick",
+                nodes=(counter,),
+                transitions=(rg.Goto(rg.terminate),),
+                is_initial=True,
+            )
+        ],
+        initial_state={counter.State.count: 10},
+    )
     system.step()
     assert system.read(counter.State.count) == 11
 

@@ -41,7 +41,7 @@ def test_acyclic_and_singleton_loop():
     assert not check([rg.Phase("a", nodes=(), transitions=(rg.Goto(rg.terminate),))])
     issues = check([rg.Phase("a", nodes=(), transitions=(rg.Goto("a"),))])
     assert "N_S=1" in issues[0].message
-    assert "reachable entry" in issues[0].message
+    assert "termination not certified" in issues[0].message
 
 
 def test_split_writes_and_early_unsat_with_large_bound():
@@ -64,9 +64,13 @@ def test_alternating_cycles_regression():
     # A0 -> B0 -> A1 -> C1 -> A0 can repeat, although neither simple
     # phase cycle can repeat consecutively. The old depth=2 test passed.
     system = rg.PhasedReactiveSystem(phases=phases, c2star_depth=2, strict=False)
-    assert not system.compile_report.ok
-    assert any("C2*" in i.message for i in system.compile_report.issues)
+    assert system.compile_report.ok
+    assert not system.compile_report.verified
+    assert any("C2*" in i.message for i in system.compile_report.not_verified)
+    assert system.compile_report.checks["C2*:{A, B, C}"] == "not_verified"
     assert "N_S=6" in check(phases, [bit])[0].message
+    with pytest.raises(rg.CompileError):
+        rg.PhasedReactiveSystem(phases=phases, c2star_depth=2)
 
 
 def test_read_only_guard_stays_fixed_and_guards_use_post_state():
@@ -143,12 +147,20 @@ def test_local_loop_is_not_reported_as_global_nontermination():
     ]
     # The only reachable loop entry has x=false and exits; arbitrary x=true loops.
     issues = check(phases, [bit])
-    assert "global nontermination requires a reachable entry" in issues[0].message
+    assert "termination not certified" in issues[0].message
 
 
 def test_c2star_public_budget_counts_scc_transitions():
     system = split_phases()
     assert rg.PhasedReactiveSystem(phases=system.phases, c2star_max_depth=3).compile_report.ok
+    under_budget = rg.PhasedReactiveSystem(
+        phases=system.phases,
+        c2star_max_depth=2,
+        require_verified=False,
+    )
+    assert under_budget.compile_report.ok
+    assert under_budget.compile_report.checks["C2*:{phi0, phi1}"] == "not_verified"
+    assert any("budget exhausted" in i.message for i in under_budget.compile_report.not_verified)
     with pytest.raises(rg.CompileError):
         rg.PhasedReactiveSystem(phases=system.phases, c2star_max_depth=2)
 

@@ -1,0 +1,1 @@
+"""Cluster autoscaling example tests."""

@@ -97,7 +97,8 @@ def test_c2_cycle_with_local_guard_node_is_rejected_when_c2star_is_feasible() ->
             ],
         )
 
-    assert any("C2*" in issue.message for issue in exc_info.value.report.issues)
+    assert exc_info.value.report.issues == ()
+    assert any("C2*" in issue.message for issue in exc_info.value.report.not_verified)
 
 
 def test_c2star_rejects_feasible_cycle() -> None:
@@ -129,7 +130,8 @@ def test_c2star_rejects_feasible_cycle() -> None:
             ],
         )
 
-    assert any("C2*" in issue.message for issue in exc_info.value.report.issues)
+    assert exc_info.value.report.issues == ()
+    assert any("C2*" in issue.message for issue in exc_info.value.report.not_verified)
 
 
 def test_c2star_uses_effective_elseif_guards() -> None:
@@ -164,7 +166,8 @@ def test_c2star_uses_effective_elseif_guards() -> None:
             ],
         )
 
+    assert exc_info.value.report.issues == ()
     assert any(
         "C2*" in issue.message and "SCC {a, b}" in issue.location
-        for issue in exc_info.value.report.issues
+        for issue in exc_info.value.report.not_verified
     )

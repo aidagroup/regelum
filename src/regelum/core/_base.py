@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from fractions import Fraction
@@ -30,6 +30,48 @@ if sys.version_info >= (3, 11):
     from typing import dataclass_transform
 else:
     from typing_extensions import dataclass_transform
+
+if sys.version_info >= (3, 14):
+    import annotationlib
+
+    def _own_annotations(owner: Any) -> dict[str, Any]:
+        """Annotations declared directly on ``owner`` (PEP 649/749 aware)."""
+        try:
+            return dict(annotationlib.get_annotations(owner, format=annotationlib.Format.VALUE))
+        except Exception:
+            return dict(
+                annotationlib.get_annotations(owner, format=annotationlib.Format.FORWARDREF)
+            )
+
+    def _signature(callable_: Any) -> inspect.Signature:
+        """``inspect.signature`` that never evaluates deferred annotations eagerly."""
+        return inspect.signature(callable_, annotation_format=annotationlib.Format.FORWARDREF)
+
+else:
+
+    def _own_annotations(owner: Any) -> dict[str, Any]:
+        """Annotations declared directly on ``owner``."""
+        return dict(owner.__dict__.get("__annotations__", {}))
+
+    def _signature(callable_: Any) -> inspect.Signature:
+        return inspect.signature(callable_)
+
+
+def _callable_globals(callable_: Any, fallback: dict[str, Any]) -> dict[str, Any]:
+    """Globals of the module in which ``callable_`` was defined."""
+    try:
+        target = inspect.unwrap(callable_)
+    except ValueError:
+        target = callable_
+    target = getattr(target, "__func__", target)
+    namespace = getattr(target, "__globals__", None)
+    return namespace if isinstance(namespace, dict) else fallback
+
+
+def _module_globals(owner: Any) -> dict[str, Any]:
+    module = sys.modules.get(getattr(owner, "__module__", ""))
+    return vars(module) if module is not None else {}
+
 
 T = TypeVar("T")
 StateSnapshot = dict[str, Any]
@@ -464,7 +506,7 @@ def src(
 
 def _call_initial_value(initial: Callable[..., Any], node: Node) -> Any:
     try:
-        signature = inspect.signature(initial)
+        signature = _signature(initial)
     except (TypeError, ValueError):
         return initial()
 
@@ -487,7 +529,7 @@ def _call_initial_value(initial: Callable[..., Any], node: Node) -> Any:
 
 def _accepts_keyword(callable_: Callable[..., Any], keyword: str) -> bool:
     try:
-        signature = inspect.signature(callable_)
+        signature = _signature(callable_)
     except (TypeError, ValueError):
         return False
     for parameter in signature.parameters.values():
@@ -762,7 +804,7 @@ def _collect_update_input_ports(node_cls: type[Node]) -> dict[str, InputPort[Any
     if update is None:
         return {}
     try:
-        signature = inspect.signature(update)
+        signature = _signature(update)
     except (TypeError, ValueError):
         return {}
     inputs: dict[str, InputPort[Any]] = {}
@@ -779,6 +821,75 @@ def _collect_update_input_ports(node_cls: type[Node]) -> dict[str, InputPort[Any
     return inputs
 
 
+def _class_annotation_entries(cls: type[Any]) -> dict[str, tuple[Any, dict[str, Any]]]:
+    """Map every annotated field of ``cls`` to its annotation and declaring-module globals.
+
+    Each annotation is resolved in the module where it is written, so a node class that
+    inherits annotated fields from a base class in another module resolves them exactly
+    as the base class does.
+    """
+    entries: dict[str, tuple[Any, dict[str, Any]]] = {}
+    for base in reversed(cls.__mro__):
+        if base is object:
+            continue
+        globalns = _module_globals(base)
+        for name, annotation in _own_annotations(base).items():
+            entries[name] = (annotation, globalns)
+    return entries
+
+
+def _class_annotations(cls: type[Any]) -> dict[str, Any]:
+    return {name: annotation for name, (annotation, _) in _class_annotation_entries(cls).items()}
+
+
+def _resolve_class_annotations(
+    cls: type[Any],
+    *,
+    localns: dict[str, Any],
+) -> tuple[dict[str, Any], list[tuple[str, Any, Exception]]]:
+    resolved: dict[str, Any] = {}
+    errors: list[tuple[str, Any, Exception]] = []
+    for name, (annotation, globalns) in _class_annotation_entries(cls).items():
+        try:
+            resolved[name] = _resolve_annotation(annotation, globalns=globalns, localns=localns)
+        except Exception as exc:
+            errors.append((name, annotation, exc))
+    return resolved, errors
+
+
+def _resolve_annotation(
+    annotation: Any,
+    *,
+    globalns: dict[str, Any],
+    localns: dict[str, Any],
+) -> Any:
+    if annotation is inspect.Parameter.empty:
+        return annotation
+    holder = type("_AnnotationHolder", (), {"__annotations__": {"value": annotation}})
+    return get_type_hints(
+        holder,
+        globalns=globalns,
+        localns=localns,
+        include_extras=True,
+    )["value"]
+
+
+def _resolve_annotations(
+    annotations: Mapping[str, Any],
+    *,
+    globalns: dict[str, Any],
+    localns: dict[str, Any],
+) -> tuple[dict[str, Any], list[tuple[str, Any, Exception]]]:
+    resolved: dict[str, Any] = {}
+    errors: list[tuple[str, Any, Exception]] = []
+    for name, annotation in annotations.items():
+        try:
+            resolved[name] = _resolve_annotation(annotation, globalns=globalns, localns=localns)
+        except Exception as exc:
+            errors.append((name, annotation, exc))
+    return resolved, errors
+
+
 def _collect_update_state_parameter_names(
     node_cls: type[Node],
     input_namespace_name: str | None,
@@ -790,7 +901,7 @@ def _collect_update_state_parameter_names(
     if update is None or state_cls is None:
         return ()
     try:
-        signature = inspect.signature(update)
+        signature = _signature(update)
     except (TypeError, ValueError):
         return ()
     module = sys.modules[node_cls.__module__]
@@ -800,15 +911,16 @@ def _collect_update_state_parameter_names(
     if state_namespace_name is not None:
         localns[state_namespace_name] = state_cls
     localns["State"] = state_cls
-    try:
-        hints = get_type_hints(
-            update,
-            globalns=vars(module),
-            localns=localns,
-            include_extras=True,
-        )
-    except Exception:
-        hints = getattr(update, "__annotations__", {})
+    raw_annotations = {
+        name: parameter.annotation
+        for name, parameter in signature.parameters.items()
+        if name != "self" and parameter.annotation is not inspect.Parameter.empty
+    }
+    hints, _ = _resolve_annotations(
+        raw_annotations,
+        globalns=_callable_globals(update, vars(module)),
+        localns=localns,
+    )
     state_parameters: list[str] = []
     for name, parameter in signature.parameters.items():
         if name == "self":
@@ -838,16 +950,10 @@ def _install_annotated_ports(
 ) -> None:
     if nested_cls is None:
         return
-    module = sys.modules[node_cls.__module__]
-    try:
-        hints = get_type_hints(
-            nested_cls,
-            globalns=vars(module),
-            localns={node_cls.__name__: node_cls},
-            include_extras=True,
-        )
-    except Exception:
-        return
+    hints, _ = _resolve_class_annotations(
+        nested_cls,
+        localns={node_cls.__name__: node_cls},
+    )
     for name, annotation in hints.items():
         if hasattr(nested_cls, name):
             continue
@@ -911,6 +1017,8 @@ class EffectiveTransition:
     predicate: Guard
     target: PhaseRef = None
     name: str = "transition"
+    callable_name: str | None = None
+    kind: TransitionKind = "if"
 
 
 class TerminateTarget:
@@ -977,8 +1085,22 @@ class CompileIssue:
     message: str
 
 
+CHECK_STATUSES = ("verified", "not_verified", "failed")
+
+
 @dataclass(frozen=True)
 class CompileReport:
+    """Result of compiling a phased reactive system.
+
+    ``issues`` are detected violations (failed checks), ``warnings`` are
+    advisory, and ``not_verified`` lists checks that could not be completed,
+    with the reason. ``checks`` maps every check instance (``consistency``,
+    ``C-time``, ``continuous-phase-contract``, ``C2*:{...}``, ``C3:<phase>``,
+    ``C1:<phase>``) to ``"verified"``, ``"not_verified"``, or ``"failed"``.
+    ``ok`` only means that there are no issues; ``verified`` means that there
+    are no issues and no ``not_verified`` entries.
+    """
+
     nodes: tuple[str, ...]
     inputs: dict[str, str]
     state_vars: tuple[str, ...]
@@ -988,10 +1110,23 @@ class CompileReport:
     phase_dependency_edges: dict[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
     state_vars_without_initial: tuple[str, ...] = ()
     required_initial_state_vars: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    not_verified: tuple[CompileIssue, ...] = ()
+    checks: dict[str, str] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
         return not self.issues
+
+    @property
+    def verified(self) -> bool:
+        return not self.issues and not self.not_verified
+
+    @property
+    def check_counts(self) -> dict[str, int]:
+        counts = dict.fromkeys(CHECK_STATUSES, 0)
+        for status in self.checks.values():
+            counts[status] = counts.get(status, 0) + 1
+        return counts
 
     @property
     def has_warnings(self) -> bool:
@@ -1016,8 +1151,12 @@ class CompileReport:
     def format(self) -> str:
         lines = [
             f"ok = {self.ok}",
+            f"verified = {self.verified}",
             f"issues = {_format_issue_list(self.issues)}",
             f"warnings = {_format_issue_list(self.warnings)}",
+            f"not_verified = {_format_issue_list(self.not_verified)}",
+            f"checks = {self.checks}",
+            f"check_counts = {self.check_counts}",
             f"minimal_initial_state_vars = {self.minimal_initial_state_vars}",
             f"state_vars_without_initial = {self.state_vars_without_initial}",
             f"required_initial_state_vars = {self.required_initial_state_vars}",
@@ -1026,16 +1165,46 @@ class CompileReport:
         ]
         return "\n".join(lines)
 
+    def summary(self) -> str:
+        """Return a short human-readable account of the check outcomes."""
+        counts = self.check_counts
+        verdict = "verified" if self.verified else "ok" if self.ok else "failed"
+        lines = [
+            f"compile report: {verdict}; checks: {counts['verified']} verified, "
+            f"{counts['not_verified']} not verified, {counts['failed']} failed"
+        ]
+        width = max((len(name) for name in self.checks), default=0)
+        for name, status in self.checks.items():
+            lines.append(f"  {name.ljust(width)}  {status.replace('_', ' ')}")
+        for title, entries in (
+            ("issues", self.issues),
+            ("not verified", self.not_verified),
+            ("warnings", self.warnings),
+        ):
+            if entries:
+                lines.append(f"{title}:")
+                lines.extend(f"  {issue.location}: {issue.message}" for issue in entries)
+        return "\n".join(lines)
+
 
 def _format_issue_list(issues: tuple[CompileIssue, ...]) -> tuple[str, ...]:
     return tuple(f"{issue.location}: {issue.message}" for issue in issues)
 
 
 class CompileError(Exception):
-    def __init__(self, report: CompileReport) -> None:
+    """Raised when a strict ``PhasedReactiveSystem`` has issues or unverified checks.
+
+    The message lists the issues first and then the ``not_verified`` entries,
+    each as ``location: message``; ``report`` holds the full compile report.
+    """
+
+    def __init__(self, report: CompileReport, *, hint: str = "") -> None:
         self.report = report
-        messages = "; ".join(f"{issue.location}: {issue.message}" for issue in report.issues)
-        super().__init__(f"PRS compile failed: {messages}")
+        issue_messages = [f"{issue.location}: {issue.message}" for issue in report.issues]
+        issue_messages.extend(f"{issue.location}: {issue.message}" for issue in report.not_verified)
+        messages = "; ".join(issue_messages)
+        suffix = f" ({hint})" if hint else ""
+        super().__init__(f"PRS compile failed: {messages}{suffix}")
 
 
 def _class_output_paths(nodes: tuple[Node, ...]) -> dict[str, tuple[str, ...]]:

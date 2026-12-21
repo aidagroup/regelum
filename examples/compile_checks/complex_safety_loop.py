@@ -184,7 +184,8 @@ def build_bad_c1_system() -> rg.PhasedReactiveSystem:
 
 def main() -> None:
     ok_system = build_ok_system()
-    print(f"ok system: compile={ok_system.compile_report.ok}")
+    report = ok_system.compile_report
+    print(f"ok system: compile={report.ok}, verified={report.verified}")
     ok_system.run(steps=3)
     print(f"ok trace length: {len(ok_system.snapshot()['TraceLogger.trace'])}")
 

@@ -130,12 +130,18 @@ exceeds the budget or some domains are infinite.
 The parameters count **internal SCC transitions, not cycle traversals**.
 The name `C2*` denotes this SCC criterion throughout the current documentation.
 
-SAT at the finite bound establishes possible infinite **local** residence, not
-necessarily a reachable infinite tick. SAT below the bound, solver UNKNOWN,
-unsupported internal guards, and exhausted budgets leave termination unproved.
-These produce compile issues (and `CompileError` in strict mode); they never
-produce a termination certificate. The checker is sufficient, not complete for
-termination from reachable tick entries.
+SAT at the finite bound means a path of length `N_S` exists in the
+declared-interface (havoc) abstraction; it is a possible local witness, not
+necessarily a reachable infinite tick and not a proof of nontermination.
+SAT at the bound, SAT below the bound, solver UNKNOWN, unsupported internal
+guards, and exhausted budgets leave termination unproved; they are reported in
+`compile_report.not_verified` with status `not_verified` in
+`compile_report.checks` and never count as passed; in strict mode they raise
+`CompileError` (see [Strictness](#strictness)). The checker is sufficient, not
+complete for termination from reachable tick entries.
+
+See [Compile-time guarantees and their boundaries](guarantees.md) for the
+complete list of outcomes, assumptions, and out-of-scope properties.
 
 See [Tick termination with C2*(n)](termination.md) for the definition,
 solver encoding, budget settings, diagnostics, and migration details.
@@ -150,6 +156,18 @@ Current Regelum checks these items concretely:
 - **Transition structure.** `Goto` cannot be mixed with `If` / `ElseIf` /
   `Else` chains. `ElseIf` and `Else` must follow an open `If` chain, and a
   chain cannot continue after `Else`.
+- **Required initial state.** A state variable without `rg.var(init=...)` and
+  without a constructor `initial_state` override is reported as a consistency
+  issue when it may be read before it is written along a reachable phase
+  schedule. That includes an input that reads a variable from a later phase or
+  from a node that has not run yet in the first tick (a one-tick delay across
+  phases), a self-read input, and a previous-State parameter of `update`,
+  which receives every state variable of the node from the start of the tick.
+  The issue location is the state variable path; its message names the node,
+  the state variable, and the reading input or `update` parameter, and advises
+  `rg.var(init=...)` or `initial_state`. Reads through `state_snapshot` or
+  inside callable guard bodies are not inspected, and symbolic guards are not
+  part of this analysis.
 - **C1 phase schedulability.** For each phase, Regelum builds edges from each
   active node to active nodes that read its state in the same phase. The phase
   is accepted only if those edges admit a topological order. The resolved order
@@ -158,8 +176,14 @@ Current Regelum checks these items concretely:
   `Else` chains into effective predicates. For symbolic predicates built with
   `rg.V(...)`, it uses Z3 to prove that no two effective predicates overlap and
   that their disjunction covers the relevant state space. For callable guards,
-  it samples finite state domains when possible. A failure reports either an
-  overlapping transition pair or a state where no transition is enabled.
+  it samples finite state domains when possible. A detected failure reports
+  either an overlapping transition pair or a state where no transition is
+  enabled. If the check cannot be completed (a callable guard reads a variable
+  without a finite domain, the sample limit is exceeded, a guard raises, the
+  solver returns UNKNOWN, or the encoding is unsupported), it is marked
+  `not_verified`, never passed. If the transition structure itself is malformed
+  (for example a lone `Else`), C3 is skipped and marked `not_verified` with the
+  reason.
 - **C2 and C2* tick termination.** An acyclic graph passes immediately.
   Otherwise, iterative SCC traversal finds the cyclic components and Z3 checks
   bounded internal paths as described above. No simple cycles are enumerated.
@@ -256,6 +280,29 @@ system = rg.PhasedReactiveSystem(
 print(system.compile_report.issues)
 ```
 
+### Strictness
+
+Every check ends with one of three outcomes: `verified`, `not_verified` (the
+check could not be completed; the reason is recorded), or `failed` (the check
+completed and found a violation of the property, recorded as an issue).
+
+A strict system runs only when every check is verified: with `strict=True` (the
+default), the constructor raises `CompileError` when `compile_report.issues` or
+`compile_report.not_verified` is non-empty. Pass `require_verified=False` to
+accept `not_verified` checks while still rejecting issues, or `strict=False` to
+build the system for inspection. The combination `strict=False,
+require_verified=True` is contradictory and raises `ValueError` in the
+constructor.
+
+| Constructor arguments | Issues | `not_verified` entries |
+| --- | --- | --- |
+| default (`strict=True`) | raise `CompileError` | raise `CompileError` |
+| `strict=True, require_verified=False` | raise `CompileError` | reported only |
+| `strict=False` | reported only | reported only |
+| `strict=False, require_verified=True` | `ValueError` in constructor | `ValueError` in constructor |
+
+A system built with `strict=False` refuses `step()` while its report has issues.
+
 ## What compilation resolves
 
 Compilation resolves:
@@ -289,6 +336,8 @@ report = system.compile_report
 print(report.ok)
 print(report.issues)
 print(report.warnings)
+print(report.not_verified)
+print(report.checks)
 print(report.phase_schedules)
 print(report.minimal_initial_state_vars)
 print(report.required_initial_state_vars)
@@ -300,6 +349,8 @@ For the video player this prints:
 True
 ()
 ()
+()
+{'consistency': 'verified', 'C-time': 'verified', 'C3:measure': 'verified', 'C1:measure': 'verified', 'C3:decide': 'verified', 'C1:decide': 'verified', 'C3:drop_quality': 'verified', 'C1:drop_quality': 'verified', 'C3:play': 'verified', 'C1:play': 'verified'}
 {'measure': ('Network',), 'decide': ('QualityPolicy',), 'drop_quality': ('BitrateController',), 'play': ('Decoder', 'MediaSession', 'Logger')}
 ('BitrateController.value', 'Logger.history', 'MediaSession.buffer_seconds')
 {'BitrateController.value': ('BitrateController.current', 'Decoder.bitrate_kbps', 'Logger.bitrate_kbps', 'QualityPolicy.bitrate_kbps'), 'Logger.history': ('Logger.history',), 'MediaSession.buffer_seconds': ('MediaSession.previous', 'QualityPolicy.buffer_seconds')}
@@ -307,19 +358,50 @@ True
 
 Read this output as follows:
 
-- `ok=True` means compilation produced no errors.
-- `issues=()` means nothing was rejected. If a C1/C2/C3 check fails, this tuple
-  contains `CompileIssue` objects naming the phase and condition.
+- `ok=True` means compilation produced no errors (`issues` is empty).
+- `issues=()` means nothing was rejected. If a structural or C1/C3 check
+  fails, this tuple contains `CompileIssue` objects naming the phase and
+  condition.
 - `warnings=()` means there are no non-fatal structural warnings.
+- `not_verified=()` means every check completed. A check that could not be
+  completed (for example, an unevaluable callable guard, incomplete finite
+  domain, sample limit, solver UNKNOWN, or exhausted depth budget) is listed
+  here and its `checks` entry is `not_verified`, never `verified`.
+- `checks` maps each check instance to `verified`, `not_verified`, or `failed`;
+  `consistency` covers the node and phase consistency checks.
 - `phase_schedules` is the per-phase topological order. The `play` phase runs
   `Decoder` first, then `MediaSession`, then `Logger`, because the session
   reads `Decoder.State.fetched_seconds` and the logger reads the session state.
 - `minimal_initial_state_vars` is the smallest set of state variables that must
   have a tick-zero value for this compiled graph.
-- `required_initial_state_vars` maps each such state variable to the inputs
-  that may read it before it is written in the current tick. The map is not an
-  error by itself: in this example all three variables have `rg.var(init=...)`,
-  so the constructor can initialize them automatically.
+- `required_initial_state_vars` maps each such state variable to the inputs or
+  previous-State `update` parameters that may read it before it is written in
+  the current tick. The map is not an error by itself: in this example all
+  three variables have `rg.var(init=...)`, so the constructor can initialize
+  them automatically.
+
+`report.verified` is true when there are no issues and no `not_verified`
+entries. `report.summary()` gives a short human-readable account:
+
+```python
+print(report.summary())
+```
+
+```text
+compile report: verified; checks: 10 verified, 0 not verified, 0 failed
+  consistency      verified
+  C-time           verified
+  C3:measure       verified
+  C1:measure       verified
+  C3:decide        verified
+  C1:decide        verified
+  C3:drop_quality  verified
+  C1:drop_quality  verified
+  C3:play          verified
+  C1:play          verified
+```
+
+Issues, `not_verified` entries, and warnings follow the check list when present.
 
 Use `format()` for the same report plus dependency edges:
 
@@ -329,8 +411,12 @@ print(system.compile_report.format())
 
 ```text
 ok = True
+verified = True
 issues = ()
 warnings = ()
+not_verified = ()
+checks = {'consistency': 'verified', 'C-time': 'verified', 'C3:measure': 'verified', 'C1:measure': 'verified', 'C3:decide': 'verified', 'C1:decide': 'verified', 'C3:drop_quality': 'verified', 'C1:drop_quality': 'verified', 'C3:play': 'verified', 'C1:play': 'verified'}
+check_counts = {'verified': 10, 'not_verified': 0, 'failed': 0}
 minimal_initial_state_vars = ('BitrateController.value', 'Logger.history', 'MediaSession.buffer_seconds')
 state_vars_without_initial = ('Decoder.fetched_seconds',)
 required_initial_state_vars = {'BitrateController.value': ('BitrateController.current', 'Decoder.bitrate_kbps', 'Logger.bitrate_kbps', 'QualityPolicy.bitrate_kbps'), 'Logger.history': ('Logger.history',), 'MediaSession.buffer_seconds': ('MediaSession.previous', 'QualityPolicy.buffer_seconds')}
@@ -349,9 +435,12 @@ Those values may come from `rg.var(init=...)`, from a callable initializer, or
 from a runtime `initial_state` override.
 
 `required_initial_state_vars` tells you which state variables are read before
-they are guaranteed to be written by the compiled phase schedule.
+they are guaranteed to be written by the compiled phase schedule, either by a
+declared input or by a previous-State `update` parameter.
 If any of those variables has no declared `init` and no runtime override,
-Regelum reports an issue.
+Regelum reports an issue whose message names the node, the state variable and
+the reader and tells you to declare an initial value with `rg.var(init=...)`
+or pass `initial_state`.
 You can use that list to build an `initial_state` mapping:
 
 ```python
@@ -381,7 +470,8 @@ Typical issues include:
 - state variable without initial value is read too early;
 - phase graph is incomplete;
 - transition target is unknown;
-- transition chain is malformed.
+- transition chain is malformed;
+- node/ODESystem `dt` is not an integer multiple of `base_dt` (`C-time` issue).
 
 ## C1, C2, C3, and C2* Examples
 
@@ -390,11 +480,12 @@ This is the C1 check.
 For the video player, the only non-trivial intra-phase dependency chain is
 `Decoder → MediaSession → Logger` in `play`, which is acyclic.
 
-For finite state variable domains, compilation also checks C3 by requiring exactly one
-enabled transition per sampled state.
 The branching in `decide` is `If(V(QualityPolicy.State.stalling),
-"drop_quality")` plus `Else("play")`, with `stalling: bool` — boolean has a
-finite domain, so C3 is verified statically.
+"drop_quality")` plus `Else("play")`, with `stalling: bool`.
+Because the guards are symbolic expressions, C3 is checked exactly with Z3
+(no finite sampling is required); the report marks `C3:decide` as `verified`.
+For callable guards, C3 samples the finite state domains instead, and reports
+`not_verified` if a domain is missing or the sample limit is exceeded.
 
 The video-player phase graph is acyclic, so it satisfies C2 directly and does
 not need a C2* cycle proof.
@@ -411,8 +502,12 @@ print(system.compile_report.format())
 
 ```text
 ok = True
+verified = True
 issues = ()
 warnings = ()
+not_verified = ()
+checks = {'consistency': 'verified', 'C-time': 'verified', 'C3:measure': 'verified', 'C1:measure': 'verified', 'C3:decide': 'verified', 'C1:decide': 'verified', 'C3:drop_quality': 'verified', 'C1:drop_quality': 'verified', 'C3:play': 'verified', 'C1:play': 'verified'}
+check_counts = {'verified': 10, 'not_verified': 0, 'failed': 0}
 minimal_initial_state_vars = ('BitrateController.value', 'Logger.history', 'MediaSession.buffer_seconds')
 state_vars_without_initial = ('Decoder.fetched_seconds',)
 required_initial_state_vars = {'BitrateController.value': ('BitrateController.current', 'Decoder.bitrate_kbps', 'Logger.bitrate_kbps', 'QualityPolicy.bitrate_kbps'), 'Logger.history': ('Logger.history',), 'MediaSession.buffer_seconds': ('MediaSession.previous', 'QualityPolicy.buffer_seconds')}
@@ -503,7 +598,7 @@ system:
     ```
 
 ```text
-compile ok = True
+compile ok = True, verified = True
 C2* status = pass
 cycle phi0 -> phi1 -> phi0 is dead after one traversal
 ```
@@ -535,7 +630,7 @@ flowchart LR
 Both phases write the same guard-relevant state variable, `Mode.flag`.
 Under the compile-time abstraction, an update method may produce any
 type-correct value for its state variable. Z3 can therefore find a witness in
-which `Mode.flag` remains true on every traversal. Regelum rejects the cycle:
+which `Mode.flag` remains true on every traversal. Regelum records this C2* result as `not_verified` with the bounded-path witness:
 
 ??? example "Full code listing: `examples/compile_checks/c2star_cycle.py`"
 
@@ -544,12 +639,14 @@ which `Mode.flag` remains true on every traversal. Regelum rejects the cycle:
     ```
 
 ```text
-SCC {a, b}: C2*: SAT at finite bound N_S=4; infinite local residence is possible, but global nontermination requires a reachable entry
+SCC {a, b}: C2*: path of length N_S=4 exists in the declared-interface abstraction; termination not certified
 ```
 
 Here `R_S=['Mode.flag']`: the component controls the same state
 variable that its continuation guards read. Since the two-phase cycle can keep
-choosing values that satisfy the cycle guards, it is a possible infinite loop.
+choosing values that satisfy the cycle guards, the declared-interface
+abstraction admits a path of length `N_S`; C2* marks termination as not
+certified (`not_verified`) and strict mode rejects the system.
 
 ### Plain C2 Violation: An Unconditional Cycle
 
@@ -567,7 +664,7 @@ flowchart LR
 ```
 
 There is no guard that can block re-entry.
-C2 fails because the phase graph is cyclic, and C2* also fails immediately:
+C2 fails because the phase graph is cyclic. C2* finds a path of length `N_S=2` in the declared-interface abstraction and records `not_verified` because termination cannot be certified:
 
 ??? example "Full code listing: `examples/compile_checks/unconditional_cycle.py`"
 
@@ -576,7 +673,7 @@ C2 fails because the phase graph is cyclic, and C2* also fails immediately:
     ```
 
 ```text
-SCC {a, b}: C2*: SAT at finite bound N_S=2; infinite local residence is possible, but global nontermination requires a reachable entry
+SCC {a, b}: C2*: path of length N_S=2 exists in the declared-interface abstraction; termination not certified
 ```
 
 `R_S=[]` means no cycle-owned state variable is needed to keep the loop alive;
@@ -650,6 +747,23 @@ system.run(steps=30)
 Each tick starts from the initial phase again.
 State persists across ticks unless `reset()` is called.
 
+### Step history
+
+Every record returned by `step()` is also appended to `system.history`.
+By default the history keeps every record of the run.
+Long runs, such as a training loop of many ticks, bound it with
+`history_limit`:
+
+```python
+system = rg.PhasedReactiveSystem(phases=phases, history_limit=1000)  # last 1000 records
+system = rg.PhasedReactiveSystem(phases=phases, history_limit=0)  # keep none
+```
+
+`history_limit=None` (the default) keeps all records, a non-negative integer
+keeps the most recent records only, and `0` keeps none.
+The records returned by `step()` and the system state are the same for every
+setting.
+
 ### State access
 
 Use `snapshot()` to inspect current state.
@@ -697,6 +811,7 @@ update from `MediaSession` and the freshly committed bitrate.
 - Runtime follows compiled phase schedules.
 - State persists between ticks.
 - `reset()` clears state and history.
+- `history_limit` bounds the stored step records of long runs.
 - `step()` returns execution records.
 - `snapshot()` returns user-visible state; use `read(rg.Clock.time)` for clock
   fields.

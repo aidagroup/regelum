@@ -400,12 +400,13 @@ uv run python examples/two_inverter_static_droop/standalone.py \
   --steps 2000
 ```
 
-The plotted signal combines the three-phase capacitor voltage of the slave LCL
-filter and the sampled load resistance. The resistance scenario occupies equal
-thirds of the run: nominal resistance, doubled resistance, and nominal
-resistance again.
+The figure combines the phase graph with two stacked panels: the three-phase
+capacitor voltage of the slave LCL filter and the sampled load resistance. The
+resistance scenario occupies equal thirds of the run: nominal resistance,
+doubled resistance, and nominal resistance again.
 
-![LCL capacitor voltages and resistance](../assets/examples/two_inverter_static_droop/lcl1_voltage_and_resistance.svg)
+![LCL capacitor voltages and resistance](../assets/examples/two_inverter_static_droop/lcl1_voltage_and_resistance.svg#only-light)
+![LCL capacitor voltages and resistance](../assets/examples/two_inverter_static_droop/lcl1_voltage_and_resistance-dark.svg#only-dark)
 
 The full standalone listing below is the concrete executable example: helper
 math, controllers, Regelum node definitions, PRS construction, simulation, and

@@ -21,18 +21,20 @@ and [symbolic phase guards](../../docs/concepts/phases.md#branch-chains).
 | `c1_violation.py` | C1 | Two nodes in one phase read each other's current state, so the phase dependency graph is cyclic. |
 | `c3_violation.py` | C3 | Two identical guards overlap, so the next phase is ambiguous. |
 | `c3_c2star_checks.py` | C3 and C2* | Prints an overlapping-guard diagnostic, then an SCC certified by bounded C2* path checking. |
-| `c2star_cycle.py` | C2* | Compares a dead symbolic cycle with a live cycle that must be rejected. |
+| `c2star_cycle.py` | C2* | Compares a dead symbolic cycle with a live cycle whose termination C2* cannot certify. |
 | `c2star_split_writes.py` | C2* | Shows a two-phase cycle that is semantically dead after one traversal. |
-| `unconditional_cycle.py` | C2 and C2* | Shows an unconditional phase cycle that is a definite infinite loop. |
+| `unconditional_cycle.py` | C2 and C2* | Shows an unconditional phase cycle whose termination C2* cannot certify. |
 | `complex_c3_partition.py` | C3 | Compares an exhaustive disjoint diagnostic partition with an overlapping one. |
 | `complex_safety_loop.py` | C1 | Shows a valid sense/decide/apply/alarm loop and an invalid coupled control phase. |
 | `bounded_loop.py` | Termination by topology | Unrolls a bounded loop into a finite acyclic phase chain. |
 
 ## What It Displays
 
-Each script prints either `compile ok = True` for the accepted system or the
-specific compile diagnostic for the rejected system. The diagnostics name the
-phase and the violated structural condition.
+Each script prints the compile status for the accepted system, including
+`compile ok` and `verified` (and `report.summary()` where a full report is
+useful), or the specific compile diagnostic for the rejected or unverified system. Diagnostics
+name the phase and the violated structural condition; uncertified C2* cycles
+print their `not_verified` reason.
 
 Run one script:
 

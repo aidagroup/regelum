@@ -147,37 +147,20 @@ def _(ca, cast, math, np, rg):
 
 
 @app.cell
-def _(math, plt, run):
+def _(run):
+    import sys
+    from pathlib import Path
+
+    root = Path.cwd()
+    while not (root / "examples" / "figstyle.py").exists() and root.parent != root:
+        root = root.parent
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+
+    from examples.controlled_pendulum.standalone import build_system, draw
+
     samples = run()
-    time = [sample[0] for sample in samples]
-    theta = [sample[1] for sample in samples]
-    omega = [sample[2] for sample in samples]
-    tau = [sample[3] for sample in samples]
-
-    plt.style.use("default")
-    fig, axes = plt.subplots(3, 1, figsize=(7.0, 5.2), sharex=True)
-
-    axes[0].plot(time, theta, label=r"$\theta$", color="#2563eb", linewidth=1.8)
-    axes[0].axhline(0.0, color="#111827", linestyle="--", linewidth=0.9, label="target")
-    axes[0].set_ylabel(r"$\theta$ [rad]")
-    axes[0].grid(alpha=0.25)
-    axes[0].legend(loc="upper right", frameon=False)
-
-    axes[1].plot(time, omega, label=r"$\omega$", color="#16a34a", linewidth=1.8)
-    axes[1].axhline(0.0, color="#111827", linestyle="--", linewidth=0.9)
-    axes[1].set_ylabel(r"$\omega$ [rad/s]")
-    axes[1].grid(alpha=0.25)
-    axes[1].legend(loc="upper right", frameon=False)
-
-    axes[2].plot(time, tau, drawstyle="steps-post", label=r"$\tau$", color="#dc2626", linewidth=1.8)
-    axes[2].axhline(4.0, color="#6b7280", linestyle=":", linewidth=0.9)
-    axes[2].axhline(-4.0, color="#6b7280", linestyle=":", linewidth=0.9)
-    axes[2].set_xlabel("time [s]")
-    axes[2].set_ylabel(r"$\tau$ [N m]")
-    axes[2].grid(alpha=0.25)
-    axes[2].legend(loc="upper right", frameon=False)
-
-    fig.tight_layout()
+    fig = draw(build_system(), samples)
     fig
     return
 

@@ -5,7 +5,7 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from typing import Any, Literal, cast, get_type_hints
+from typing import Any, Literal, cast
 
 import casadi as ca
 import numpy as np
@@ -21,7 +21,10 @@ from regelum.core._base import (
     StateSnapshot,
     SystemSource,
     VarPort,
+    _callable_globals,
     _parse_time_step,
+    _resolve_annotations,
+    _signature,
 )
 
 Scalar = int | float
@@ -412,7 +415,7 @@ def _collect_dstate_input_ports(node_cls: type[ODENode]) -> dict[str, InputPort[
     if dstate is None:
         return {}
     try:
-        signature = inspect.signature(dstate)
+        signature = _signature(dstate)
     except (TypeError, ValueError):
         return {}
     inputs: dict[str, InputPort[Any]] = {}
@@ -449,7 +452,7 @@ def _call_dstate(
     time: Any,
 ) -> NodeState:
     try:
-        signature = inspect.signature(node.dstate)
+        signature = _signature(node.dstate)
     except (TypeError, ValueError):
         return node.dstate(inputs, state)
 
@@ -529,9 +532,22 @@ def _dstate_type_hints(node: ODENode) -> dict[str, Any]:
         if state_namespace_name is not None:
             localns[state_namespace_name] = state_namespace_cls
     try:
-        return get_type_hints(node.dstate, globalns=globalns, localns=localns)
-    except Exception:
+        signature = _signature(node.dstate)
+    except (TypeError, ValueError):
         return {}
+    raw_annotations = {
+        name: parameter.annotation
+        for name, parameter in signature.parameters.items()
+        if name != "self" and parameter.annotation is not inspect.Parameter.empty
+    }
+    if signature.return_annotation is not inspect.Signature.empty:
+        raw_annotations["return"] = signature.return_annotation
+    hints, _ = _resolve_annotations(
+        raw_annotations,
+        globalns=_callable_globals(node.dstate, globalns),
+        localns=localns,
+    )
+    return hints
 
 
 def _is_inputs_annotation(node: ODENode, annotation: Any) -> bool:

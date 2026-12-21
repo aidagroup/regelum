@@ -134,26 +134,20 @@ def _(ca, cast, math, rg):
 
 
 @app.cell
-def _(plt, run_response):
-    samples = run_response()
-    time = [sample[0] for sample in samples]
-    sin_angle = [sample[2] for sample in samples]
-    cos_angle = [sample[3] for sample in samples]
-    omega = [sample[4] for sample in samples]
+def _(run_response):
+    import sys
+    from pathlib import Path
 
-    plt.style.use("default")
-    fig, axes = plt.subplots(2, 1, figsize=(9.0, 5.8), sharex=True)
-    axes[0].plot(time, sin_angle, label=r"$\sin\theta$", color="#2f6fed")
-    axes[0].plot(time, cos_angle, label=r"$\cos\theta$", color="#d97706")
-    axes[0].set_ylabel("observer output")
-    axes[0].grid(alpha=0.25)
-    axes[0].legend(loc="upper right")
-    axes[1].plot(time, omega, label=r"$\omega$", color="#15803d")
-    axes[1].set_xlabel("time [s]")
-    axes[1].set_ylabel("angular velocity [rad/s]")
-    axes[1].grid(alpha=0.25)
-    axes[1].legend(loc="upper right")
-    fig.tight_layout()
+    root = Path.cwd()
+    while not (root / "examples" / "figstyle.py").exists() and root.parent != root:
+        root = root.parent
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+
+    from examples.free_pendulum.standalone import build_system, draw
+
+    samples = run_response()
+    fig = draw(build_system(), samples)
     fig
     return
 

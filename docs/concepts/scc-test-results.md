@@ -28,8 +28,8 @@ The switchable family has a hub and multiple return cycles; guards force progres
 
 ## Nontermination and component isolation
 
-- Changing a strict `<` guard to `<=` makes the switchable family recurrent; the checker returns SAT at N_S=80 and strict compilation rejects it.
-- The same mutation in the inner loop permits livelock despite potential outer-loop progress; SAT at N_S=80 is detected.
+- Changing a strict `<` guard to `<=` makes the switchable family recurrent; the checker finds a path of length N_S=80 (not_verified) and strict compilation rejects it.
+- The same mutation in the inner loop permits livelock despite potential outer-loop progress; a path of length N_S=80 is reported as not_verified.
 - Three sequential SCCs certify separately. Mutating only the final SCC leaves exactly that component uncertified.
 - Thirty seeded models have five phases, three variables with domain sizes 2, 3, and 4, and 120 guard alternatives. Phases may write multiple variables and share written variables with other phases. Every checker verdict agrees with the independently enumerated graph.
 

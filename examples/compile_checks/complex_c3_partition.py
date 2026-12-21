@@ -102,7 +102,8 @@ def build_bad_overlap_system() -> rg.PhasedReactiveSystem:
 
 def main() -> None:
     ok_system = build_ok_system()
-    print(f"ok system: compile={ok_system.compile_report.ok}")
+    report = ok_system.compile_report
+    print(f"ok system: compile={report.ok}, verified={report.verified}")
 
     try:
         build_bad_overlap_system()

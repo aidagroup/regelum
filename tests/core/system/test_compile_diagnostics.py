@@ -68,7 +68,9 @@ def test_compile_rejects_missing_state_initial_value_before_first_read() -> None
     }
     assert (
         exc_info.value.report.issues[0].message
-        == "state variable initial value is required before first read by ('Source.previous',)"
+        == "state variable 'Source.value' has no initial value and is read before it "
+        "is written by ('Source.previous',); declare an initial value with "
+        "rg.var(init=...) or pass initial_state"
     )
 
 
@@ -133,3 +135,147 @@ def test_system_can_be_created_with_compile_issues_in_non_strict_mode() -> None:
     assert system.compile_report.unlinked_inputs == ("Broken.value",)
     assert system.compile_report.minimal_initial_state_vars == ()
     assert system.compile_report.state_vars_without_initial == ("Broken.seen",)
+
+
+def test_previous_state_parameter_requires_initial_value_for_each_state_var() -> None:
+    class Pair(rg.Node):
+        class State(rg.NodeState):
+            left: int = rg.var(init=0)
+            right: int
+
+        def update(self, prev_state: State) -> State:
+            return self.State(left=prev_state.left, right=prev_state.right)
+
+    with pytest.raises(rg.CompileError) as exc_info:
+        _tick_system([Pair()])
+
+    report = exc_info.value.report
+    assert [(issue.location, issue.message) for issue in report.issues] == [
+        (
+            "Pair.right",
+            "state variable 'Pair.right' has no initial value and is read before it "
+            "is written by ('Pair.update(prev_state)',); declare an initial value with "
+            "rg.var(init=...) or pass initial_state",
+        )
+    ]
+    assert report.required_initial_state_vars == {
+        "Pair.left": ("Pair.update(prev_state)",),
+        "Pair.right": ("Pair.update(prev_state)",),
+    }
+    assert report.state_vars_without_initial == ("Pair.right",)
+
+
+def test_previous_state_parameter_accepts_initial_state_override() -> None:
+    class Counter(rg.Node):
+        class State(rg.NodeState):
+            count: int
+
+        def update(self, prev_state: State) -> State:
+            return self.State(count=prev_state.count + 1)
+
+    counter = Counter()
+    system = rg.PhasedReactiveSystem(
+        phases=[
+            rg.Phase(
+                "tick",
+                nodes=(counter,),
+                transitions=(rg.Goto(rg.terminate),),
+                is_initial=True,
+            )
+        ],
+        initial_state={counter.State.count: 10},
+    )
+
+    assert system.compile_report.ok
+    assert system.compile_report.required_initial_state_vars == {
+        "Counter.count": ("Counter.update(prev_state)",)
+    }
+    system.step()
+    assert system.read(counter.State.count) == 11
+
+
+def test_compile_rejects_state_read_from_later_phase_without_initial() -> None:
+    class Writer(rg.Node):
+        class State(rg.NodeState):
+            value: int
+
+        def update(self) -> State:
+            return self.State(value=1)
+
+    class Reader(rg.Node):
+        class Inputs(rg.NodeInputs):
+            value: int = rg.src(lambda: Writer.State.value)
+
+        class State(rg.NodeState):
+            seen: int = rg.var(init=0)
+
+        def update(self, inputs: Inputs) -> State:
+            return self.State(seen=inputs.value)
+
+    with pytest.raises(rg.CompileError) as exc_info:
+        rg.PhasedReactiveSystem(
+            phases=[
+                rg.Phase(
+                    "read",
+                    nodes=(Reader(),),
+                    transitions=(rg.Goto("write"),),
+                    is_initial=True,
+                ),
+                rg.Phase(
+                    "write",
+                    nodes=(Writer(),),
+                    transitions=(rg.Goto(rg.terminate),),
+                ),
+            ],
+        )
+
+    report = exc_info.value.report
+    assert [(issue.location, issue.message) for issue in report.issues] == [
+        (
+            "Writer.value",
+            "state variable 'Writer.value' has no initial value and is read before it "
+            "is written by ('Reader.value',); declare an initial value with "
+            "rg.var(init=...) or pass initial_state",
+        )
+    ]
+    assert report.required_initial_state_vars == {"Writer.value": ("Reader.value",)}
+
+
+def test_state_read_from_earlier_phase_needs_no_initial_value() -> None:
+    class Writer(rg.Node):
+        class State(rg.NodeState):
+            value: int
+
+        def update(self) -> State:
+            return self.State(value=1)
+
+    class Reader(rg.Node):
+        class Inputs(rg.NodeInputs):
+            value: int = rg.src(lambda: Writer.State.value)
+
+        class State(rg.NodeState):
+            seen: int = rg.var(init=0)
+
+        def update(self, inputs: Inputs) -> State:
+            return self.State(seen=inputs.value)
+
+    system = rg.PhasedReactiveSystem(
+        phases=[
+            rg.Phase(
+                "write",
+                nodes=(Writer(),),
+                transitions=(rg.Goto("read"),),
+                is_initial=True,
+            ),
+            rg.Phase(
+                "read",
+                nodes=(Reader(),),
+                transitions=(rg.Goto(rg.terminate),),
+            ),
+        ],
+    )
+
+    assert system.compile_report.ok
+    assert system.compile_report.required_initial_state_vars == {}
+    system.step()
+    assert system.snapshot() == {"Writer.value": 1, "Reader.seen": 1}

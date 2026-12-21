@@ -25,7 +25,7 @@ def main() -> None:
     try:
         build_system()
     except rg.CompileError as exc:
-        for issue in exc.report.issues:
+        for issue in (*exc.report.issues, *exc.report.not_verified):
             print(f"{issue.location}: {issue.message}")
 
 

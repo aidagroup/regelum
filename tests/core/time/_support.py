@@ -9,6 +9,7 @@ import regelum as rg
 def _one_phase_system(
     *nodes: rg.Node,
     base_dt: Fraction | int | str = "auto",
+    strict: bool = True,
 ) -> rg.PhasedReactiveSystem:
     return rg.PhasedReactiveSystem(
         phases=[
@@ -20,6 +21,7 @@ def _one_phase_system(
             )
         ],
         base_dt=base_dt,
+        strict=strict,
     )
 
 
