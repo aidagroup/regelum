@@ -8,4 +8,4 @@ Run from the repository root:
 uv run python -m examples.two_inverter_static_droop.two_inverter_static_droop
 ```
 
-The default 2000-tick run prints the compile status and sample count and regenerates the result figure, the structure graph and the animation under `docs/assets/examples/two_inverter_static_droop/`. See [the documentation page](../../docs/examples/two_inverter_static_droop.md).
+The default 2000-tick run prints the compile status, the droop frequency at the end of every load segment and the largest capacitor voltage, and regenerates the result figure, the structure graph and the animation under `docs/assets/examples/two_inverter_static_droop/`. See [the documentation page](../../docs/examples/two_inverter_static_droop.md).

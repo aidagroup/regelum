@@ -1,4 +1,4 @@
-"""Two inverter static droop control in a three-phase microgrid.
+"""Two-inverter static droop control in a three-phase microgrid.
 
 Two three-phase inverters feed a shared AC network and load through output
 filters.  Inverter 1 is the master: it measures the power at its LC filter,
@@ -11,7 +11,7 @@ inverse droop law.  A discrete scenario switches the load resistance from R to
 Steps (the sections of this file and of the documentation page):
 
 1. Inverters and LCL filters - Inverter1, Inverter2, Lc1, Lcl1
-2. Network/load             - Lc2, ResistanceScenario, Rl1
+2. Network and load         - Lc2, ResistanceScenario, Rl1
 3. Droop control            - MasterDroop, MasterLc1VPI, MasterLc1IPI,
                                SlavePLL, SlaveInverseDroop, SlaveLcl1IPI
 4. Logging                  - Logger
@@ -28,144 +28,36 @@ import numpy as np
 
 import regelum as rg
 from examples.two_inverter_static_droop import figures
+from examples.two_inverter_static_droop.three_phase import (
+    abc_to_alpha_beta,
+    abc_to_dq0,
+    abc_to_dq0_cos_sin,
+    advance_phase_turns,
+    clip,
+    cos_sin,
+    dq0_to_abc,
+    dq0_to_abc_cos_sin,
+    inst_power,
+    inst_reactive,
+    inst_rms,
+    normalise_abc,
+    pi_update,
+    pt1_update,
+    zero_abc,
+)
 from examples.utils import cli, console
-
-
-# ---------------------------------------------------------------------------
-# Shared three-phase and PI helper math
-# ---------------------------------------------------------------------------
-def zero_abc() -> np.ndarray:
-    return np.zeros(3, dtype=float)
-
-
-def clip(value: float, lower: float, upper: float) -> float:
-    return max(lower, min(upper, value))
-
-
-def inst_rms(value: np.ndarray) -> float:
-    return float(np.linalg.norm(value) / math.sqrt(3.0))
-
-
-def normalise_abc(value: np.ndarray) -> np.ndarray:
-    magnitude = inst_rms(value)
-    if magnitude == 0:
-        return value
-    return value / magnitude
-
-
-def abc_to_alpha_beta(abc: np.ndarray) -> tuple[float, float]:
-    alpha = (2.0 / 3.0) * (abc[0] - 0.5 * abc[1] - 0.5 * abc[2])
-    beta = (2.0 / 3.0) * (0.866 * abc[1] - 0.866 * abc[2])
-    return float(alpha), float(beta)
-
-
-def cos_sin(theta: float) -> tuple[float, float]:
-    return math.cos(theta), math.sin(theta)
-
-
-def dq0_to_abc_cos_sin(dq0: np.ndarray, cos_value: float, sin_value: float) -> np.ndarray:
-    transform = np.array(
-        [
-            [cos_value, -sin_value, 1.0],
-            [
-                cos_value * (-0.5) - sin_value * (-0.866),
-                -(sin_value * (-0.5) + cos_value * (-0.866)),
-                1.0,
-            ],
-            [
-                cos_value * (-0.5) - sin_value * 0.866,
-                -(sin_value * (-0.5) + cos_value * 0.866),
-                1.0,
-            ],
-        ],
-        dtype=float,
-    )
-    return transform @ dq0
-
-
-def dq0_to_abc(dq0: np.ndarray, theta: float) -> np.ndarray:
-    return dq0_to_abc_cos_sin(dq0, *cos_sin(theta))
-
-
-def abc_to_dq0_cos_sin(abc: np.ndarray, cos_value: float, sin_value: float) -> np.ndarray:
-    cos_shift_neg = cos_value * (-0.5) - sin_value * (-0.866)
-    sin_shift_neg = sin_value * (-0.5) + cos_value * (-0.866)
-    cos_shift_pos = cos_value * (-0.5) - sin_value * 0.866
-    sin_shift_pos = sin_value * (-0.5) + cos_value * 0.866
-    return np.array(
-        [
-            (2.0 / 3.0) * (cos_value * abc[0] + cos_shift_neg * abc[1] + cos_shift_pos * abc[2]),
-            (2.0 / 3.0) * (-sin_value * abc[0] - sin_shift_neg * abc[1] - sin_shift_pos * abc[2]),
-            float(np.sum(abc) / 3.0),
-        ],
-        dtype=float,
-    )
-
-
-def abc_to_dq0(abc: np.ndarray, theta: float) -> np.ndarray:
-    return abc_to_dq0_cos_sin(abc, *cos_sin(theta))
-
-
-def inst_power(v_abc: np.ndarray, i_abc: np.ndarray) -> float:
-    return float(np.dot(v_abc, i_abc))
-
-
-def inst_reactive(v_abc: np.ndarray, i_abc: np.ndarray) -> float:
-    quadrature_v = np.roll(v_abc, -1) - np.roll(v_abc, -2)
-    return float(-0.5773502691896258 * np.dot(quadrature_v, i_abc))
-
-
-def pi_update(
-    *,
-    setpoint: np.ndarray,
-    measured: np.ndarray,
-    integral: np.ndarray,
-    windup: np.ndarray,
-    kp: float,
-    ki: float,
-    limits: tuple[float, float],
-    dt: float,
-    feedforward: np.ndarray | None = None,
-    kb: float = 1.0,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    if feedforward is None:
-        feedforward = zero_abc()
-    error = setpoint - measured
-    next_integral = integral + (ki * error + windup) * dt
-    raw = kp * error + next_integral + feedforward
-    output = np.clip(raw, limits[0], limits[1])
-    next_windup = (raw - output) * kb
-    return output, next_integral, next_windup
-
-
-def pt1_update(*, value: float, integral: float, gain: float, tau: float, dt: float) -> float:
-    output = value * gain - integral
-    if tau != 0:
-        return integral + output / tau * dt
-    if gain != 0:
-        return 0.0
-    return 0.0
-
-
-def advance_phase_turns(phase_turns: float, frequency_hz: float, dt: float) -> float:
-    next_phase = phase_turns + dt * frequency_hz
-    if next_phase > 1.0:
-        next_phase -= 1.0
-    return next_phase
-
 
 # ---------------------------------------------------------------------------
 # 1. Inverters and LCL filters
 # ---------------------------------------------------------------------------
-V_DC = 1000.0
-"""DC link voltage of both inverters, volts."""
-FILTER_INDUCTANCE = 0.001
-"""Inductance of every LC/LCL/load branch, henries."""
-FILTER_CAPACITANCE = 1.0e-5
-"""Capacitance of every LC/LCL filter, farads."""
+V_DC = 1000.0  # V, DC link voltage of both inverters
+FILTER_INDUCTANCE = 0.001  # H, inductance of every LC, LCL and load branch
+FILTER_CAPACITANCE = 1.0e-5  # F, capacitance of every LC and LCL filter
 
 
 class Inverter1(rg.Node):
+    """Master inverter: turns the master modulation into a three-phase voltage."""
+
     def __init__(self, *, v_dc: float = V_DC) -> None:
         self.gain = 0.5 * v_dc
 
@@ -180,6 +72,8 @@ class Inverter1(rg.Node):
 
 
 class Inverter2(rg.Node):
+    """Slave inverter: turns the slave modulation into a three-phase voltage."""
+
     def __init__(self, *, v_dc: float = V_DC) -> None:
         self.gain = 0.5 * v_dc
 
@@ -194,6 +88,8 @@ class Inverter2(rg.Node):
 
 
 class Lc1(rg.ODENode):
+    """LC filter of the master inverter; its capacitor voltage is the AC bus."""
+
     def __init__(
         self, *, inductance: float = FILTER_INDUCTANCE, capacitance: float = FILTER_CAPACITANCE
     ) -> None:
@@ -218,6 +114,8 @@ class Lc1(rg.ODENode):
 
 
 class Lcl1(rg.ODENode):
+    """LCL filter of the slave inverter between its bridge and the AC bus."""
+
     def __init__(
         self, *, inductance: float = FILTER_INDUCTANCE, capacitance: float = FILTER_CAPACITANCE
     ) -> None:
@@ -243,17 +141,16 @@ class Lcl1(rg.ODENode):
 
 
 # ---------------------------------------------------------------------------
-# 2. Network/load
+# 2. Network and load
 # ---------------------------------------------------------------------------
-ELECTRICAL_DT = "0.00005"
-"""Integration step of the electrical ODESystem, seconds."""
-BASE_RESISTANCE = 20.0
-"""Nominal load resistance, ohms."""
-DEFAULT_STEPS = 2000
-"""Default number of ticks."""
+ELECTRICAL_DT = "0.00005"  # s, integration step of the electrical ODESystem
+BASE_RESISTANCE = 20.0  # ohm, nominal load resistance R
+DEFAULT_STEPS = 2000  # ticks of the default run
 
 
 class Lc2(rg.ODENode):
+    """LC branch between the AC bus and the load."""
+
     def __init__(
         self, *, inductance: float = FILTER_INDUCTANCE, capacitance: float = FILTER_CAPACITANCE
     ) -> None:
@@ -277,6 +174,8 @@ class Lc2(rg.ODENode):
 
 
 class ResistanceScenario(rg.Node):
+    """Load resistance of the tick: R, then 2R, then R again."""
+
     def __init__(
         self,
         *,
@@ -305,6 +204,8 @@ class ResistanceScenario(rg.Node):
 
 
 class Rl1(rg.ODENode):
+    """RL load with the resistance published by the scenario."""
+
     def __init__(self, *, inductance: float = FILTER_INDUCTANCE) -> None:
         self.inductance = inductance
 
@@ -324,17 +225,15 @@ class Rl1(rg.ODENode):
 # ---------------------------------------------------------------------------
 # 3. Droop control
 # ---------------------------------------------------------------------------
-NODE_DT = 0.5e-4
-"""Step of every discrete control and scenario node, seconds."""
-V_NOM = 230.0 * math.sqrt(2.0)
-"""Nominal phase voltage peak, volts."""
-FREQ_NOM = 50.0
-"""Nominal grid frequency, hertz."""
-I_LIM = 30.0
-"""Current reference limit, amperes."""
+NODE_DT = 0.5e-4  # s, step of every discrete control node
+V_NOM = 230.0 * math.sqrt(2.0)  # V, nominal peak of the phase voltage
+FREQ_NOM = 50.0  # Hz, nominal grid frequency
+I_LIM = 30.0  # A, limit of the current references
 
 
 class MasterDroop(rg.Node):
+    """Static droop of the master: filtered power shifts the frequency and voltage setpoints."""
+
     def __init__(
         self,
         *,
@@ -390,6 +289,8 @@ class MasterDroop(rg.Node):
 
 
 class MasterLc1VPI(rg.Node):
+    """Voltage PI loop of the master in the dq0 frame; its output is the current reference."""
+
     def __init__(self, *, dt: float = NODE_DT, i_lim: float = I_LIM) -> None:
         self.dt = dt
         self.i_lim = i_lim
@@ -425,6 +326,8 @@ class MasterLc1VPI(rg.Node):
 
 
 class MasterLc1IPI(rg.Node):
+    """Current PI loop of the master in the dq0 frame; its output is the modulation."""
+
     def __init__(self, *, dt: float = NODE_DT) -> None:
         self.dt = dt
 
@@ -455,6 +358,8 @@ class MasterLc1IPI(rg.Node):
 
 
 class SlavePLL(rg.Node):
+    """Phase-locked loop of the slave on its own capacitor voltage."""
+
     def __init__(self, *, dt: float = NODE_DT, f_nom: float = FREQ_NOM) -> None:
         self.dt = dt
         self.f_nom = f_nom
@@ -490,6 +395,8 @@ class SlavePLL(rg.Node):
 
 
 class SlaveInverseDroop(rg.Node):
+    """Inverse droop of the slave: frequency and voltage deviations set the current reference."""
+
     def __init__(
         self,
         *,
@@ -561,6 +468,8 @@ class SlaveInverseDroop(rg.Node):
 
 
 class SlaveLcl1IPI(rg.Node):
+    """Current PI loop of the slave in the frame of its PLL; its output is the modulation."""
+
     def __init__(self, *, dt: float = NODE_DT) -> None:
         self.dt = dt
 
@@ -602,8 +511,9 @@ class SlaveLcl1IPI(rg.Node):
 # ---------------------------------------------------------------------------
 # 4. Logging
 # ---------------------------------------------------------------------------
+# One logged tick: time (s), LCL1 phase A, B, C voltages (V), load resistance (ohm),
+# droop frequency (Hz).
 Sample = tuple[float, float, float, float, float, float]
-"""One logged tick: time (s), LCL1 phase A/B/C voltages (V), load resistance (ohm), droop frequency (Hz)."""
 
 
 class Logger(rg.Node):
@@ -638,7 +548,7 @@ def build_system(*, steps: int = DEFAULT_STEPS) -> rg.PhasedReactiveSystem:
     inverter2 = Inverter2()
     lc1 = Lc1()
     lcl1 = Lcl1()
-    # 2. Network/load
+    # 2. Network and load
     lc2 = Lc2()
     resistance = ResistanceScenario(
         first_switch_tick=steps // 3,
@@ -692,11 +602,28 @@ def run(system: rg.PhasedReactiveSystem, steps: int = DEFAULT_STEPS) -> list[Sam
     return cast(list[Sample], system.read(Logger.State.samples))
 
 
-def print_result(steps: int, samples: list[Sample], written: list[Path]) -> None:
-    """Print the step count, sample count and written figure paths."""
-    print(f"steps={steps}")
-    print(f"samples={len(samples)}")
-    print("figures written: " + ", ".join(str(path) for path in written))
+def print_result(samples: list[Sample], output_dir: Path) -> None:
+    """Print the droop frequency at the end of every load segment and the largest voltage."""
+    print()
+    print(f"steps = {len(samples)}, dt = {ELECTRICAL_DT} s")
+    print("load segments:")
+    start = 0
+    for end in range(1, len(samples) + 1):
+        if end == len(samples) or samples[end][4] != samples[start][4]:
+            resistance, frequency = samples[end - 1][4], samples[end - 1][5]
+            print(
+                f"  ticks {start + 1:4d}-{end:4d}: R = {resistance:.0f} ohm, "
+                f"droop frequency at the end = {frequency:.3f} Hz"
+            )
+            start = end
+    peak, peak_time = max(
+        (abs(voltage), sample[0]) for sample in samples for voltage in sample[1:4]
+    )
+    print(
+        f"largest LCL1 capacitor voltage = {peak:.1f} V at t = {peak_time:.4f} s, "
+        f"nominal peak = {V_NOM:.1f} V"
+    )
+    print(f"figure = {output_dir / 'two_inverter_static_droop.svg'}")
 
 
 @dataclass(frozen=True)
@@ -714,8 +641,8 @@ def main() -> None:
     system = build_system(steps=options.steps)
     console.print_compile_summary(system)
     samples = run(system, options.steps)
-    written = figures.save_all(system, samples, options.output_dir)
-    print_result(options.steps, samples, written)
+    figures.save_all(system, samples, options.output_dir)
+    print_result(samples, options.output_dir)
 
 
 if __name__ == "__main__":

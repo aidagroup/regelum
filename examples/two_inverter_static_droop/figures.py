@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 
@@ -20,11 +19,6 @@ if TYPE_CHECKING:
     from examples.two_inverter_static_droop.two_inverter_static_droop import Sample
 
 FRAMES = 150
-
-
-def _trim_yticks(ax: Axes) -> None:
-    low, high = ax.get_ylim()
-    ax.set_yticks([tick for tick in ax.get_yticks() if low <= tick <= high])
 
 
 def draw(system: rg.PhasedReactiveSystem, samples: Sequence[Sample]) -> Figure:
@@ -38,11 +32,11 @@ def draw(system: rg.PhasedReactiveSystem, samples: Sequence[Sample]) -> Figure:
     voltage_ax.plot(time, [row[3] for row in samples], color=th.series[2], label="phase C")
     figstyle.title(voltage_ax, "LCL1 capacitor voltages", unit="volts")
     figstyle.legend(voltage_ax)
-    _trim_yticks(voltage_ax)
+    figstyle.trim_yticks(voltage_ax)
 
     resistance_ax.step(time, [row[4] for row in samples], where="post", color=th.series[0])
     figstyle.title(resistance_ax, "Load resistance", unit="ohms")
-    _trim_yticks(resistance_ax)
+    figstyle.trim_yticks(resistance_ax)
     resistance_ax.set_xlabel("time (s)")
     resistance_ax.set_xlim(time[0], time[-1])
     return board.fig
@@ -80,7 +74,7 @@ def scene(samples: Sequence[Sample]) -> animation.Scene:
     (line_b,) = voltage_ax.plot([], [], color=orange, label="phase B")
     (line_c,) = voltage_ax.plot([], [], color=green, label="phase C")
     figstyle.legend(voltage_ax)
-    _trim_yticks(voltage_ax)
+    figstyle.trim_yticks(voltage_ax)
 
     frequency_ax = fig.add_subplot(grid[1, 0])
     frequency_ax.set_xlim(time[0], time[-1])
@@ -91,7 +85,7 @@ def scene(samples: Sequence[Sample]) -> animation.Scene:
     frequency_ax.set_xlabel("time (s)")
     figstyle.reference_line(frequency_ax, 50.0, "nominal")
     (freq_line,) = frequency_ax.plot([], [], color=orange)
-    _trim_yticks(frequency_ax)
+    figstyle.trim_yticks(frequency_ax)
 
     resistance_ax = fig.add_subplot(grid[1, 1])
     resistance_ax.set_xlim(time[0], time[-1])
@@ -99,7 +93,7 @@ def scene(samples: Sequence[Sample]) -> animation.Scene:
     figstyle.title(resistance_ax, "Load resistance", unit="ohms")
     resistance_ax.set_xlabel("time (s)")
     (res_line,) = resistance_ax.step([], [], where="post", color=blue)
-    _trim_yticks(resistance_ax)
+    figstyle.trim_yticks(resistance_ax)
 
     diagram_ax = fig.add_subplot(grid[2, :])
     diagram_ax.set_xlim(0.0, 7.6)
