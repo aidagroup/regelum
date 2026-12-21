@@ -28,6 +28,8 @@ it once per theme and writes a light and a dark file::
 from __future__ import annotations
 
 import logging
+import re
+import weakref
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -59,6 +61,7 @@ __all__ = [
     "end_label",
     "figure",
     "graph_figure",
+    "highlight",
     "legend",
     "phase_bands",
     "phase_graph",
@@ -77,6 +80,7 @@ __all__ = [
     "tint",
     "title",
     "trajectory",
+    "trim_yticks",
     "use",
 ]
 
@@ -246,6 +250,22 @@ _STABLE_METADATA: dict[str, dict[str, Any]] = {
 }
 
 
+_CLIP_ID = re.compile(r'<clipPath id="([^"]+)"')
+
+
+def _stable_clip_ids(svg: Path) -> None:
+    """Rename the clip paths of ``svg`` to ``clip0``, ``clip1``, ... in order of appearance.
+
+    Matplotlib derives the id of a non-rectangular clip path from a memory address,
+    so two runs of one script would otherwise write different files.
+    """
+    text = svg.read_text(encoding="utf-8")
+    for index, old in enumerate(dict.fromkeys(_CLIP_ID.findall(text))):
+        text = text.replace(f'id="{old}"', f'id="clip{index}"')
+        text = text.replace(f"url(#{old})", f"url(#clip{index})")
+    svg.write_text(text, encoding="utf-8")
+
+
 def save(
     draw: Callable[[], Figure],
     path: str | Path,
@@ -272,6 +292,8 @@ def save(
             _finalize(fig)
             fig.savefig(target, metadata=_STABLE_METADATA.get(target.suffix.lower()))
             plt.close(fig)
+        if target.suffix.lower() == ".svg":
+            _stable_clip_ids(target)
         written.append(target)
     return written
 
@@ -604,6 +626,12 @@ def share_bars(
 
     _finalizers(ax.figure).append(fit)
     return [Patch(facecolor=color, label=name) for name, color in zip(names, colors, strict=True)]
+
+
+def trim_yticks(ax: Axes) -> None:
+    """Keep only the y ticks inside the visible y range of ``ax``."""
+    low, high = ax.get_ylim()
+    ax.set_yticks([tick for tick in ax.get_yticks() if low <= tick <= high])
 
 
 # ------------------------------------------------------------------------ robots
@@ -1034,7 +1062,7 @@ def phase_graph(
     show_nodes: bool = True,
     edge_labels: Mapping[tuple[str, str], str] | None = None,
     verdict: bool = True,
-) -> None:
+) -> dict[str, Patch]:
     """Draw the phase graph of one tick of a compiled system, top to bottom.
 
     Every phase is a box with its name and the nodes it runs, in schedule order.
@@ -1049,9 +1077,12 @@ def phase_graph(
     ``edge_labels`` replaces the label of an edge, keyed by ``(source, target)``
     with ``None`` as the target of the edge that ends the tick.  ``verdict`` prints
     the outcome of the compile checks of the system under the graph.
+
+    Returns the box of every phase by its name, for :func:`highlight`.
     """
     th = theme()
     colors = colors or {}
+    drawn: dict[str, Patch] = {}
     layout = _layout(system, collapse, show_nodes, edge_labels, verdict)
     left, right, bottom, top = layout.bounds
     ax.set_xlim(left, right)
@@ -1115,6 +1146,7 @@ def phase_graph(
             )
             ax.add_patch(patch)
             strokes.append((patch, 0.9 if color else 0.75))
+            drawn[box.key] = patch
         nodes = ", ".join(box.nodes)
         if box.card:
             dy = 0.075 if nodes else 0.0
@@ -1229,6 +1261,27 @@ def phase_graph(
             patch.set_mutation_scale(7.5 * scale)
 
     _finalizers(ax.figure).append(fit)
+    return drawn
+
+
+_RESTING: weakref.WeakKeyDictionary[Patch, tuple[Any, Any]] = weakref.WeakKeyDictionary()
+
+
+def highlight(boxes: Mapping[str, Patch], active: Iterable[str], color: str | None = None) -> None:
+    """Mark the phases that run in the current frame of an animation.
+
+    ``boxes`` is the mapping returned by :func:`phase_graph` (``Board.boxes`` of a
+    :func:`storyboard`).  The boxes of the ``active`` phases take ``color``, the
+    first series colour by default; every other box returns to its resting colours.
+    """
+    color = color or theme().series[0]
+    chosen = set(active)
+    for key, patch in boxes.items():
+        if patch not in _RESTING:
+            _RESTING[patch] = (patch.get_facecolor(), patch.get_edgecolor())
+        face, edge = (tint(color, 0.3), color) if key in chosen else _RESTING[patch]
+        patch.set_facecolor(face)
+        patch.set_edgecolor(edge)
 
 
 def _root(fig: Any) -> Any:
@@ -1256,6 +1309,8 @@ class Board:
     fig: Figure
     graph: Axes
     """Axes that hold the phase graph."""
+    boxes: dict[str, Patch]
+    """Box of every phase by its name, for :func:`highlight`."""
     plots: SubFigure
     """Region for the signals of the run."""
     aside: SubFigure | None
@@ -1305,8 +1360,8 @@ def storyboard(
     if engine is not None and hasattr(engine, "set"):
         engine.set(w_pad=0.05, h_pad=0.06, hspace=0.04, wspace=0.03)
     graph_ax = graph_fig.subplots()
-    phase_graph(graph_ax, system, **graph)
-    return Board(fig=fig, graph=graph_ax, plots=plots, aside=extra)
+    boxes = phase_graph(graph_ax, system, **graph)
+    return Board(fig=fig, graph=graph_ax, boxes=boxes, plots=plots, aside=extra)
 
 
 def graph_figure(system: rg.PhasedReactiveSystem, **graph: Any) -> Figure:
