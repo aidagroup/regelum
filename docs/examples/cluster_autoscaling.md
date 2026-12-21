@@ -62,7 +62,7 @@ a_t = \min\left(a_t^{\mathrm{arr}}, \left\lfloor a_t^{\mathrm{arr}} f_t + \tfrac
 a_t^{\mathrm{shed}} = a_t^{\mathrm{arr}} - a_t.
 \]
 
-The fraction \(f_t\) is the state written by `OverloadController` in the previous window; it starts at \(1.0\).
+The fraction \(f_t\) is the state written by `OverloadController` in the previous window; it starts at \(1.0\). `AdmissionControl` reads `RequestSource.State.arrivals` in the same phase, so the compiler orders `arrive` as `('RequestSource', 'AdmissionControl')`.
 
 ### 2. Balancer and workers
 
@@ -73,8 +73,9 @@ The fraction \(f_t\) is the state written by `OverloadController` in the previou
 \[
 \operatorname{served}_{i,t} = \min\left(q_{i,t}^{\mathrm{bounded}}, r_{i,t}\right),
 \qquad
-q_{i,t} = q_{i,t-1} + b_{i,t} - \operatorname{served}_{i,t} - d_{i,t}.
+q_{i,t} = q_{i,t-1} + b_{i,t} - \operatorname{served}_{i,t} - d_{i,t},
 \]
+where \(d_{i,t}\) is the number of requests dropped at worker \(i\).
 
 ### 3. Autoscaler and overload control
 
@@ -112,7 +113,7 @@ Both nodes appear in two branch phases; the monitor flag that selected the branc
 
 ### 4. Logging
 
-`Logger` records one `Sample` per window: arrivals, admitted and shed counts, per-worker assigned, queue, served, dropped, active and starting flags, target workers, admitted fraction, monitor aggregates and flags, and the branch name. `AdmissionControl` reads `RequestSource.State.arrivals` in the same phase, so the compiler orders `arrive` as `('RequestSource', 'AdmissionControl')`.
+`Logger` records one `Sample` per window: arrivals, admitted and shed counts, per-worker assigned, queue, served, dropped, active and starting flags, target workers, admitted fraction, monitor aggregates and flags, and the branch name.
 
 ## Result
 

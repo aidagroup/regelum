@@ -29,30 +29,14 @@ import regelum as rg
 from examples.cluster_autoscaling import figures
 from examples.utils import cli, console
 
-TICK_SECONDS = 1.0
-DEFAULT_N_MIN = 2
-DEFAULT_N_MAX = 8
-DEFAULT_QUEUE_CAPACITY = 60
-DEFAULT_SERVICE_RATE = 20.0
-DEFAULT_STARTUP_DELAY = 4
-DEFAULT_MIN_ADMITTED_FRACTION = 0.5
-DEFAULT_ADMITTED_STEP = 0.1
-DEFAULT_QUEUE_OVERLOAD_THRESHOLD = 40.0
-DEFAULT_QUEUE_RELEASE_THRESHOLD = 15.0
-DEFAULT_LATENCY_OVERLOAD_THRESHOLD = 0.5
-DEFAULT_LATENCY_RELEASE_THRESHOLD = 0.2
-DEFAULT_UNDERLOAD_QUEUE_THRESHOLD = 10.0
-DEFAULT_UNDERLOAD_LATENCY_THRESHOLD = 0.25
-DEFAULT_UNDERLOAD_UTILIZATION_THRESHOLD = 0.5
-DEFAULT_UNDERLOAD_PATIENCE = 12
-DEFAULT_SCALE_IN_COOLDOWN = 8
-DEFAULT_STEPS = 600
-DEFAULT_SEED = 0
-
-
 # ---------------------------------------------------------------------------
 # 1. Load
 # ---------------------------------------------------------------------------
+TICK_SECONDS = 1.0  # s, length of one observation window
+DEFAULT_SEED = 0  # random seed of the arrival and service processes
+DEFAULT_STEPS = 600  # observation windows of the default run
+
+
 class RequestSource(rg.Node):
     """Time-varying arrival rate with a periodic profile, a surge and noise.
 
@@ -128,6 +112,13 @@ class AdmissionControl(rg.Node):
 # ---------------------------------------------------------------------------
 # 2. Balancer and workers
 # ---------------------------------------------------------------------------
+DEFAULT_N_MIN = 2  # minimum number of active worker slots
+DEFAULT_N_MAX = 8  # maximum number of worker slots
+DEFAULT_QUEUE_CAPACITY = 60  # requests, capacity of one worker queue
+DEFAULT_SERVICE_RATE = 20.0  # requests per window, mean service rate per worker
+DEFAULT_STARTUP_DELAY = 4  # windows, start-up time of a new worker
+
+
 class LoadBalancer(rg.Node):
     """Join-the-shortest-queue split of admitted requests over active workers.
 
@@ -296,6 +287,19 @@ class Workers(rg.Node):
 # ---------------------------------------------------------------------------
 # 3. Autoscaler and overload control
 # ---------------------------------------------------------------------------
+DEFAULT_MIN_ADMITTED_FRACTION = 0.5  # floor of the admitted share
+DEFAULT_ADMITTED_STEP = 0.1  # admitted-share change per window
+DEFAULT_QUEUE_OVERLOAD_THRESHOLD = 40.0  # requests, smoothed queue that turns overload on
+DEFAULT_QUEUE_RELEASE_THRESHOLD = 15.0  # requests, smoothed queue that turns overload off
+DEFAULT_LATENCY_OVERLOAD_THRESHOLD = 0.5  # windows, smoothed latency that turns overload on
+DEFAULT_LATENCY_RELEASE_THRESHOLD = 0.2  # windows, smoothed latency that turns overload off
+DEFAULT_UNDERLOAD_QUEUE_THRESHOLD = 10.0  # requests, calm smoothed queue
+DEFAULT_UNDERLOAD_LATENCY_THRESHOLD = 0.25  # windows, calm smoothed latency
+DEFAULT_UNDERLOAD_UTILIZATION_THRESHOLD = 0.5  # share of the active capacity
+DEFAULT_UNDERLOAD_PATIENCE = 12  # consecutive calm windows before scale-in
+DEFAULT_SCALE_IN_COOLDOWN = 8  # windows of cool-down after a scale-in pulse
+
+
 class Monitor(rg.Node):
     """Computes window aggregates and symbolic-guard-friendly control flags.
 
@@ -671,6 +675,7 @@ def build_system(
     # 4. Logging
     logger = Logger()
 
+    # Phases and guards
     return rg.PhasedReactiveSystem(
         phases=[
             rg.Phase(
@@ -773,6 +778,23 @@ def run(
     return history(system)
 
 
+def print_result(
+    controlled: list[Sample],
+    static_run: list[Sample],
+    autoscale_run: list[Sample],
+    written: list[Path],
+) -> None:
+    """Print branch counts and traffic totals of the three runs and the written paths."""
+    print()
+    figures.print_results("controlled autoscaling + load shedding", figures.summarize(controlled))
+    figures.print_results(
+        "static baseline (4 workers, no controller)", figures.summarize(static_run)
+    )
+    figures.print_results("autoscaling without load shedding", figures.summarize(autoscale_run))
+    print()
+    print("figures written: " + ", ".join(str(path) for path in written))
+
+
 @dataclass(frozen=True)
 class Options:
     """Run the cluster autoscaling example."""
@@ -800,21 +822,13 @@ def main() -> None:
     if [sample.arrivals for sample in controlled] != [sample.arrivals for sample in autoscale_run]:
         raise RuntimeError("autoscale baseline did not receive the same arrival sequence")
 
-    print()
-    figures.print_results("controlled autoscaling + load shedding", figures.summarize(controlled))
-    figures.print_results(
-        "static baseline (4 workers, no controller)", figures.summarize(static_run)
-    )
-    figures.print_results("autoscaling without load shedding", figures.summarize(autoscale_run))
-
     scenarios = {
         "Autoscaling and load shedding": controlled,
         "Autoscaling only": autoscale_run,
         "Static, 4 workers": static_run,
     }
     written = figures.save_all(system, scenarios, options.output_dir)
-    print()
-    print("figures written: " + ", ".join(str(path) for path in written))
+    print_result(controlled, static_run, autoscale_run, written)
 
 
 if __name__ == "__main__":

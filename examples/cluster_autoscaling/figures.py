@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
-from matplotlib.patches import Rectangle
+from matplotlib.patches import Patch, Rectangle
 
 import regelum as rg
 from examples.utils import animation, figstyle
@@ -213,8 +213,8 @@ def scene(samples: Sequence[Sample]) -> animation.Scene:
     branches = [sample.branch for sample in samples]
     n_workers = len(samples[0].queue)
 
-    fig = plt.figure(figsize=(5.8, 3.7), layout="constrained")
-    grid = fig.add_gridspec(3, 1, height_ratios=[1.05, 1.5, 0.3])
+    fig = plt.figure(figsize=(5.8, 3.9), layout="constrained")
+    grid = fig.add_gridspec(4, 1, height_ratios=[1.05, 1.5, 0.22, 0.3])
     engine = fig.get_layout_engine()
     if engine is not None and hasattr(engine, "set"):
         engine.set(w_pad=0.05, h_pad=0.06)
@@ -271,9 +271,27 @@ def scene(samples: Sequence[Sample]) -> animation.Scene:
         bars.append(bar)
         values.append(value)
 
-    strip_ax = fig.add_subplot(grid[2, 0])
+    legend_ax = fig.add_subplot(grid[2, 0])
+    legend_ax.axis("off")
+    strip_ax = fig.add_subplot(grid[3, 0])
     patches = figstyle.phase_ribbon(strip_ax, ticks, branches, colors)
-    del patches
+    handles = list(patches)
+    labels = [patch.get_label() for patch in handles]
+    handles.append(Patch(facecolor=th.panel, edgecolor=th.axis, linewidth=0.6))
+    labels.append("none")
+    legend_ax.legend(
+        handles,
+        labels,
+        loc="center",
+        ncol=4,
+        frameon=False,
+        fontsize=7.2,
+        handlelength=1.1,
+        handletextpad=0.35,
+        columnspacing=1.0,
+        borderpad=0.0,
+        borderaxespad=0.0,
+    )
     strip_ax.set_xlim(ticks[0] - 0.5, ticks[-1] + 0.5)
     future = Rectangle(
         (ticks[0], 0.0),
