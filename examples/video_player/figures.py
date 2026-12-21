@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
-from matplotlib.patches import Rectangle
+from matplotlib.patches import Patch, Rectangle
 
 import regelum as rg
 from examples.utils import animation, figstyle
@@ -92,8 +92,8 @@ def scene(history: Sequence[Logger.Sample]) -> animation.Scene:
     n = len(history)
     buffer_max = max(float(buffers.max()) * 1.08, STALL_HORIZON_SECONDS * 1.2, 12.0)
 
-    fig = plt.figure(figsize=(5.6, 3.6), layout="constrained")
-    grid = fig.add_gridspec(3, 2, height_ratios=[0.85, 1.5, 0.48], width_ratios=[1.85, 1.0])
+    fig = plt.figure(figsize=(5.6, 3.8), layout="constrained")
+    grid = fig.add_gridspec(4, 2, height_ratios=[0.85, 1.5, 0.22, 0.42], width_ratios=[1.85, 1.0])
     engine = fig.get_layout_engine()
     if engine is not None and hasattr(engine, "set"):
         engine.set(w_pad=0.05, h_pad=0.06)
@@ -168,7 +168,26 @@ def scene(history: Sequence[Logger.Sample]) -> animation.Scene:
         )
         rungs.append((level, patch, label))
 
-    strip_ax = fig.add_subplot(grid[2, :])
+    legend_ax = fig.add_subplot(grid[2, :])
+    legend_ax.axis("off")
+    legend_ax.legend(
+        [
+            Patch(facecolor=blue, label="play"),
+            Patch(facecolor=red, label="drop_quality"),
+        ],
+        ["play", "drop_quality"],
+        loc="center",
+        ncol=2,
+        frameon=False,
+        fontsize=7.2,
+        handlelength=1.1,
+        handletextpad=0.35,
+        columnspacing=1.0,
+        borderpad=0.0,
+        borderaxespad=0.0,
+    )
+
+    strip_ax = fig.add_subplot(grid[3, :])
     strip_ax.set_xlim(0.0, float(n))
     strip_ax.set_ylim(0.0, 1.0)
     strip_ax.axis("off")

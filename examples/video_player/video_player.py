@@ -24,21 +24,17 @@ import regelum as rg
 from examples.utils import cli, console
 from examples.video_player import figures
 
-TICK_DT_SECONDS = 1.0
-"""Length of one tick, seconds."""
-BITRATE_LADDER_KBPS = (240, 480, 720, 1080, 2160)
-"""Offered video bitrates, kbps, from low to high."""
-TOP_BITRATE_KBPS = BITRATE_LADDER_KBPS[-1]
-"""Initial target bitrate, kbps."""
-STALL_HORIZON_SECONDS = 4.0
-"""Buffer drain time that triggers a quality drop, seconds."""
-INITIAL_BUFFER_SECONDS = 10.0
-"""Initial playback buffer, seconds of video."""
-
-
 # ---------------------------------------------------------------------------
 # 1. Network
 # ---------------------------------------------------------------------------
+HIGH_BANDWIDTH_KBPS = 2400.0
+"""Fast link of the schedule, kbps."""
+MEDIUM_BANDWIDTH_KBPS = 1100.0
+"""Partly recovered link, kbps."""
+SLOW_BANDWIDTH_KBPS = 600.0
+"""Slow link in the middle of the run, kbps."""
+
+
 class Network(rg.Node):
     """Deterministic bandwidth schedule.
 
@@ -51,23 +47,29 @@ class Network(rg.Node):
         tick: int = rg.src(rg.Clock.tick)
 
     class State(rg.NodeState):
-        bandwidth_kbps: float = rg.var(init=float(TOP_BITRATE_KBPS))
+        bandwidth_kbps: float = rg.var(init=HIGH_BANDWIDTH_KBPS)
 
     def update(self, inputs: Inputs) -> State:
         if inputs.tick < 6:
-            value = 2400.0
+            value = HIGH_BANDWIDTH_KBPS
         elif inputs.tick < 14:
-            value = 600.0
+            value = SLOW_BANDWIDTH_KBPS
         elif inputs.tick < 22:
-            value = 1100.0
+            value = MEDIUM_BANDWIDTH_KBPS
         else:
-            value = 2400.0
+            value = HIGH_BANDWIDTH_KBPS
         return self.State(bandwidth_kbps=value)
 
 
 # ---------------------------------------------------------------------------
 # 2. Buffer
 # ---------------------------------------------------------------------------
+TICK_DT_SECONDS = 1.0
+"""Length of one tick, seconds."""
+INITIAL_BUFFER_SECONDS = 10.0
+"""Initial playback buffer, seconds of video."""
+
+
 class Decoder(rg.Node):
     """Models how many seconds of video can be downloaded in one tick.
 
@@ -106,6 +108,14 @@ class MediaSession(rg.Node):
 # ---------------------------------------------------------------------------
 # 3. Bitrate controller
 # ---------------------------------------------------------------------------
+BITRATE_LADDER_KBPS = (240, 480, 720, 1080, 2160)
+"""Offered video bitrates, kbps, from low to high."""
+TOP_BITRATE_KBPS = BITRATE_LADDER_KBPS[-1]
+"""Initial target bitrate, kbps."""
+STALL_HORIZON_SECONDS = 4.0
+"""Buffer drain time that triggers a quality drop, seconds."""
+
+
 class QualityPolicy(rg.Node):
     """Decides whether the player is about to stall.
 
@@ -193,6 +203,7 @@ def build_system() -> rg.PhasedReactiveSystem:
     # 4. Logging
     logger = Logger()
 
+    # Phases and guards
     return rg.PhasedReactiveSystem(
         phases=[
             rg.Phase(
@@ -229,22 +240,8 @@ def run(system: rg.PhasedReactiveSystem, steps: int = 30) -> list[Logger.Sample]
     return cast(list[Logger.Sample], system.read(Logger.State.history))
 
 
-@dataclass(frozen=True)
-class Options:
-    """Run the adaptive-bitrate video player example."""
-
-    steps: int = 30
-    """Number of ticks."""
-    output_dir: Path = Path("docs/assets/examples/video_player")
-    """Where the figure, the structure graph and the animation are written."""
-
-
-def main() -> None:
-    options = cli.parse(Options)
-    system = build_system()
-    console.print_compile_summary(system)
-    history = run(system, options.steps)
-
+def print_result(history: list[Logger.Sample], written: list[Path]) -> None:
+    """Print one row per tick and the written figure paths."""
     print()
     print("tick | bw(kbps) | bitrate | buffer(s) | stall? | path")
     print("-----+----------+---------+-----------+--------+----------------------")
@@ -260,9 +257,27 @@ def main() -> None:
             f"{str(stalling):>6} | "
             f"{path}"
         )
-    written = figures.save_all(system, history, options.output_dir)
     print()
     print("figures written: " + ", ".join(str(path) for path in written))
+
+
+@dataclass(frozen=True)
+class Options:
+    """Run the adaptive-bitrate video player example."""
+
+    steps: int = 30
+    """Number of ticks."""
+    output_dir: Path = Path("docs/assets/examples/video_player")
+    """Where the figure, the structure graph and the animation are written."""
+
+
+def main() -> None:
+    options = cli.parse(Options)
+    system = build_system()
+    console.print_compile_summary(system)
+    history = run(system, options.steps)
+    written = figures.save_all(system, history, options.output_dir)
+    print_result(history, written)
 
 
 if __name__ == "__main__":

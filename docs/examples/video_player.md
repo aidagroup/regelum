@@ -55,13 +55,13 @@ The link slows in the middle of the run so the policy must react, then recovers 
 
 ### 2. Buffer
 
-`Decoder` converts the bandwidth at the current target bitrate \(q_k\) into playable seconds fetched in one tick of length \(T = 1\) s:
+`Decoder` converts the bandwidth at the current target bitrate \(q_k\) into playable seconds fetched in one tick of length `TICK_DT_SECONDS = 1.0` s:
 
 \[
 f_k = \frac{b_k}{q_k}\,T.
 \]
 
-`MediaSession` integrates the playback buffer \(B_k\) in seconds of video, starting from \(B_0 = 10\) s, and clamps it at zero:
+`MediaSession` integrates the playback buffer \(B_k\) in seconds of video, starting from `INITIAL_BUFFER_SECONDS = 10.0` s, and clamps it at zero:
 
 \[
 B_k = \max\left(0,\ B_{k-1} + f_k - T\right).
@@ -81,7 +81,7 @@ r_k = \max\left(0,\ 1 - \frac{b_k}{q_{k-1}}\right),
 \end{cases}
 \]
 
-The horizon is \(4.0\) s (`STALL_HORIZON_SECONDS`). When `stalling` is true, the guard selects `drop_quality` and `BitrateController` moves one rung down the ladder \((240, 480, 720, 1080, 2160)\) kbps; otherwise the bitrate stays put. The player starts at \(q_0 = 2160\) kbps.
+The horizon is `STALL_HORIZON_SECONDS = 4.0` s. When `stalling` is true, the guard selects `drop_quality` and `BitrateController` moves one rung down the ladder `BITRATE_LADDER_KBPS` = \((240, 480, 720, 1080, 2160)\) kbps; otherwise the bitrate stays put. The player starts at `TOP_BITRATE_KBPS` = \(q_0 = 2160\) kbps.
 
 ### 4. Logging
 
