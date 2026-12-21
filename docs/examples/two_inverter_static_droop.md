@@ -47,8 +47,9 @@ The master filter `Lc1` has inductance \(L = 10^{-3}\) H and capacitance \(C = 1
 \[
 \dot v_{abc} = \frac{i_{abc} + i_{bus} - i_{c2}}{C},
 \qquad
-\dot i_{abc} = \frac{v_{\mathrm{inv},abc} - v_{abc}}{L}.
+\dot i_{abc} = \frac{v_{\mathrm{inv},abc} - v_{abc}}{L},
 \]
+where \(i_{bus}\) is the `Lcl1` bus current and \(i_{c2}\) is the `Lc2` inductor current.
 
 The slave branch `Lcl1` is an LCL filter with the same \(L\) and \(C\); its capacitor voltage \(v_{abc}\) is the signal the PLL and inverse droop read:
 
@@ -109,7 +110,7 @@ u = \operatorname{clip}(k_p e + z + u_{ff}, u_{\min}, u_{\max}), \quad
 w \leftarrow (k_p e + z + u_{ff} - u).
 \]
 
-`SlavePLL` normalizes the `Lcl1` capacitor voltage, converts it to \(\alpha\beta\), computes the phase error \(d\phi = v_\beta \cos\theta - v_\alpha \sin\theta\), and updates its frequency estimate with \(f = 10\,d\phi + z + f_{\mathrm{nom}}\), \(z \leftarrow z + 200\,d\phi\,\Delta t\). `SlaveInverseDroop` returns a zero current reference while the RMS voltage \(V_{\mathrm{rms}} \le 150\) V; otherwise it filters \(f - f_{\mathrm{nom}}\) (`tau = 0.04`, gain 1) and \(V_{\mathrm{rms}} - V_{\mathrm{nom}}\) (`tau = 0.01`, gain 1), and forms
+`SlavePLL` normalizes the `Lcl1` capacitor voltage, converts it to \(\alpha\beta\), computes the phase error \(d\phi = v_\beta \cos\theta - v_\alpha \sin\theta\), updates \(z \leftarrow z + 200\,d\phi\,\Delta t\), and sets its frequency estimate \(f = 10\,d\phi + z + f_{\mathrm{nom}}\). It advances the AC phase by \(f\,\Delta t\), wrapped to one turn like the master phase. `SlaveInverseDroop` returns a zero current reference while the RMS voltage \(V_{\mathrm{rms}} \le 150\) V; otherwise it filters \(f - f_{\mathrm{nom}}\) (`tau = 0.04`, gain 1) and \(V_{\mathrm{rms}} - V_{\mathrm{nom}}\) (`tau = 0.01`, gain 1), and forms
 
 \[
 p_{\mathrm{out}} = 40000\,p_f + (p_f - p_f^{-}), \qquad
@@ -122,7 +123,7 @@ i_q^\star = \operatorname{clip}\left(\frac{\sqrt{2}}{3}\frac{q_{\mathrm{out}}}{V
 i_0^\star = 0.
 \]
 
-`SlaveLcl1IPI` tracks that reference on the `Lcl1` inverter current with a PI loop (\(k_p = 0.005\), \(k_i = 200\)) and produces the slave modulation.
+`SlaveLcl1IPI` tracks that reference on the `Lcl1` inverter current with a PI loop (\(k_p = 0.005\), \(k_i = 200\)), clips the modulation to \([-1, 1]\), and produces the slave modulation.
 
 ### 4. Logging
 

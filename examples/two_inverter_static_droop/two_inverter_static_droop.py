@@ -30,27 +30,6 @@ import regelum as rg
 from examples.two_inverter_static_droop import figures
 from examples.utils import cli, console
 
-ELECTRICAL_DT = "0.00005"
-"""Integration step of the electrical ODESystem, seconds."""
-NODE_DT = 0.5e-4
-"""Step of every discrete control and scenario node, seconds."""
-V_NOM = 230.0 * math.sqrt(2.0)
-"""Nominal phase voltage peak, volts."""
-FREQ_NOM = 50.0
-"""Nominal grid frequency, hertz."""
-I_LIM = 30.0
-"""Current reference limit, amperes."""
-V_DC = 1000.0
-"""DC link voltage of both inverters, volts."""
-FILTER_INDUCTANCE = 0.001
-"""Inductance of every LC/LCL/load branch, henries."""
-FILTER_CAPACITANCE = 1.0e-5
-"""Capacitance of every LC/LCL filter, farads."""
-BASE_RESISTANCE = 20.0
-"""Nominal load resistance, ohms."""
-DEFAULT_STEPS = 2000
-"""Default number of ticks."""
-
 
 # ---------------------------------------------------------------------------
 # Shared three-phase and PI helper math
@@ -178,6 +157,14 @@ def advance_phase_turns(phase_turns: float, frequency_hz: float, dt: float) -> f
 # ---------------------------------------------------------------------------
 # 1. Inverters and LCL filters
 # ---------------------------------------------------------------------------
+V_DC = 1000.0
+"""DC link voltage of both inverters, volts."""
+FILTER_INDUCTANCE = 0.001
+"""Inductance of every LC/LCL/load branch, henries."""
+FILTER_CAPACITANCE = 1.0e-5
+"""Capacitance of every LC/LCL filter, farads."""
+
+
 class Inverter1(rg.Node):
     def __init__(self, *, v_dc: float = V_DC) -> None:
         self.gain = 0.5 * v_dc
@@ -258,6 +245,14 @@ class Lcl1(rg.ODENode):
 # ---------------------------------------------------------------------------
 # 2. Network/load
 # ---------------------------------------------------------------------------
+ELECTRICAL_DT = "0.00005"
+"""Integration step of the electrical ODESystem, seconds."""
+BASE_RESISTANCE = 20.0
+"""Nominal load resistance, ohms."""
+DEFAULT_STEPS = 2000
+"""Default number of ticks."""
+
+
 class Lc2(rg.ODENode):
     def __init__(
         self, *, inductance: float = FILTER_INDUCTANCE, capacitance: float = FILTER_CAPACITANCE
@@ -329,6 +324,16 @@ class Rl1(rg.ODENode):
 # ---------------------------------------------------------------------------
 # 3. Droop control
 # ---------------------------------------------------------------------------
+NODE_DT = 0.5e-4
+"""Step of every discrete control and scenario node, seconds."""
+V_NOM = 230.0 * math.sqrt(2.0)
+"""Nominal phase voltage peak, volts."""
+FREQ_NOM = 50.0
+"""Nominal grid frequency, hertz."""
+I_LIM = 30.0
+"""Current reference limit, amperes."""
+
+
 class MasterDroop(rg.Node):
     def __init__(
         self,
@@ -657,6 +662,7 @@ def build_system(*, steps: int = DEFAULT_STEPS) -> rg.PhasedReactiveSystem:
     # 4. Logging
     logger = Logger()
 
+    # Phases and guards
     return rg.PhasedReactiveSystem(
         phases=[
             rg.Phase(
@@ -686,6 +692,13 @@ def run(system: rg.PhasedReactiveSystem, steps: int = DEFAULT_STEPS) -> list[Sam
     return cast(list[Sample], system.read(Logger.State.samples))
 
 
+def print_result(steps: int, samples: list[Sample], written: list[Path]) -> None:
+    """Print the step count, sample count and written figure paths."""
+    print(f"steps={steps}")
+    print(f"samples={len(samples)}")
+    print("figures written: " + ", ".join(str(path) for path in written))
+
+
 @dataclass(frozen=True)
 class Options:
     """Run the two-inverter static droop example."""
@@ -702,9 +715,7 @@ def main() -> None:
     console.print_compile_summary(system)
     samples = run(system, options.steps)
     written = figures.save_all(system, samples, options.output_dir)
-    print(f"steps={options.steps}")
-    print(f"samples={len(samples)}")
-    print("figures written: " + ", ".join(str(path) for path in written))
+    print_result(options.steps, samples, written)
 
 
 if __name__ == "__main__":
