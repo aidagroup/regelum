@@ -6,9 +6,10 @@ flags and the guards select one of four controller modes in every tick:
 
 Steps (the sections of this file and of the documentation page):
 
-1. Plant      - RobotODE: kinematic unicycle.
-2. Supervisor - ModeEstimator, the four mode controllers and Actuator.
-3. Scenario   - step, initial pose, command bounds, gains and hysteresis bands.
+1. Plant      - DT, command bounds, RobotODE: kinematic unicycle.
+2. Supervisor - CONTROL_DT, gains, hysteresis bands, mode indices, ModeEstimator,
+                the four mode controllers and Actuator.
+3. Scenario   - initial pose, goal and default run length.
 4. Logging    - Logger: one sample per tick.
 """
 
@@ -26,10 +27,14 @@ import regelum as rg
 from examples.robots import figures
 from examples.utils import cli, console
 
-
 # ---------------------------------------------------------------------------
 # 1. Plant
 # ---------------------------------------------------------------------------
+DT = "0.02"  # s, integration step of the plant
+V_MAX = 1.0  # m/s, speed command bound
+OMEGA_MAX = 2.0  # rad/s, turn-rate command bound
+
+
 def _wrap(angle: float) -> float:
     """Wrap an angle into ``(-pi, pi]``."""
     return math.atan2(math.sin(angle), math.cos(angle))
@@ -45,11 +50,11 @@ class RobotODE(rg.ODENode):
 
     def __init__(
         self,
-        initial_state: tuple[float, float, float] | None = None,
+        initial_state: tuple[float, float, float],
         *,
         name: str | None = None,
     ) -> None:
-        self.initial_state = INITIAL_STATE if initial_state is None else initial_state
+        self.initial_state = initial_state
 
     class Inputs(rg.NodeInputs):
         command: np.ndarray = rg.src(lambda: Actuator.State.command)
@@ -76,6 +81,26 @@ class RobotODE(rg.ODENode):
 # ---------------------------------------------------------------------------
 # 2. Supervisor
 # ---------------------------------------------------------------------------
+CONTROL_DT = "0.02"  # s, step of every discrete node
+GAIN_DISTANCE = 0.8  # 1/s, distance gain of DriveController
+GAIN_BEARING = 1.5  # 1/s, bearing gain of DriveController
+GAIN_TURN = 3.0  # 1/s, pivot gain of the two turn controllers
+
+# Hysteresis bands of the three mode flags.
+AT_GOAL_ENTER = 0.03  # m, enter radius of at_goal
+AT_GOAL_EXIT = 0.10  # m, exit radius of at_goal
+FACING_ENTER = 1.2  # rad, enter threshold of facing
+FACING_EXIT = 1.6  # rad, exit threshold of facing
+HEADING_ENTER = 0.01  # rad, enter threshold of heading_zero
+HEADING_EXIT = 0.05  # rad, exit threshold of heading_zero
+
+MODE_TURN_TO_GOAL = 0
+MODE_DRIVE = 1
+MODE_FINAL_TURN = 2
+MODE_HOLD = 3
+MODE_NAMES = ("turn_to_goal", "drive", "final_turn", "hold")
+
+
 def _latch(previous: bool, error: float, enter: float, exit_: float) -> bool:
     """Boolean hysteresis: enter below ``enter``, leave above ``exit_``."""
     if previous:
@@ -223,29 +248,8 @@ class Actuator(rg.Node):
 # ---------------------------------------------------------------------------
 # 3. Scenario
 # ---------------------------------------------------------------------------
-DT = "0.02"  # s, integration step of the plant
-CONTROL_DT = "0.02"  # s, step of every discrete node
 INITIAL_STATE = (1.8, 5.6, 0.6)  # m, m, rad, initial pose
-V_MAX = 1.0  # m/s, speed command bound
-OMEGA_MAX = 2.0  # rad/s, turn-rate command bound
-GAIN_DISTANCE = 0.8  # 1/s, distance gain of DriveController
-GAIN_BEARING = 1.5  # 1/s, bearing gain of DriveController
-GAIN_TURN = 3.0  # 1/s, pivot gain of the two turn controllers
 DEFAULT_STEPS = 800  # ticks of the default run
-
-# Hysteresis bands of the three mode flags.
-AT_GOAL_ENTER = 0.03  # m, enter radius of at_goal
-AT_GOAL_EXIT = 0.10  # m, exit radius of at_goal
-FACING_ENTER = 1.2  # rad, enter threshold of facing
-FACING_EXIT = 1.6  # rad, exit threshold of facing
-HEADING_ENTER = 0.01  # rad, enter threshold of heading_zero
-HEADING_EXIT = 0.05  # rad, exit threshold of heading_zero
-
-MODE_TURN_TO_GOAL = 0
-MODE_DRIVE = 1
-MODE_FINAL_TURN = 2
-MODE_HOLD = 3
-MODE_NAMES = ("turn_to_goal", "drive", "final_turn", "hold")
 
 
 # ---------------------------------------------------------------------------
@@ -289,8 +293,9 @@ def build_system(
     initial_state: tuple[float, float, float] = INITIAL_STATE,
 ) -> rg.PhasedReactiveSystem:
     """Wire the nodes into phases and compile the phase graph."""
-    # 1. Plant
+    # 3. Scenario: the initial pose enters the plant here.
     robot = RobotODE(initial_state=initial_state)
+    # 1. Plant
     plant = rg.ODESystem(nodes=(robot,), dt=DT, backend="casadi", method="cvodes")
     # 2. Supervisor
     estimator = ModeEstimator(dt=CONTROL_DT)
@@ -299,13 +304,12 @@ def build_system(
     final_turn = FinalTurnController(dt=CONTROL_DT)
     hold = HoldController(dt=CONTROL_DT)
     actuator = Actuator(dt=CONTROL_DT)
-    # 3. Scenario: the initial pose and constants are those of section 3.
-    at_goal = rg.V(estimator.State.at_goal)
-    facing = rg.V(estimator.State.facing)
-    heading_zero = rg.V(estimator.State.heading_zero)
     # 4. Logging
     logger = Logger(dt=CONTROL_DT)
     # Phases and guards
+    at_goal = rg.V(estimator.State.at_goal)
+    facing = rg.V(estimator.State.facing)
+    heading_zero = rg.V(estimator.State.heading_zero)
     phases = [
         rg.Phase(
             "sense",
@@ -347,24 +351,8 @@ def run(
     return cast(list[LoggerSample], system.read(Logger.State.history))
 
 
-@dataclass(frozen=True)
-class Options:
-    """Run the three-wheeled robot parking example."""
-
-    steps: int = DEFAULT_STEPS
-    """Number of ticks."""
-    output_dir: Path = Path("docs/assets/examples/three_wheeled_robot")
-    """Where the figure, the structure graph and the animation are written."""
-
-
-def main() -> None:
-    options = cli.parse(Options)
-    system = build_system()
-    console.print_compile_summary(system)
-    system.run(options.steps)
-    samples = cast(list[LoggerSample], system.read(Logger.State.history))
-    figures.save_parking(system, samples, options.output_dir, initial_state=INITIAL_STATE)
-
+def print_result(samples: list[LoggerSample], output_dir: Path) -> None:
+    """Print the final pose, command extrema and time spent in every mode."""
     final = samples[-1]
     counts = {name: 0 for name in MODE_NAMES}
     for sample in samples:
@@ -383,7 +371,27 @@ def main() -> None:
     print("ticks per mode:")
     for name in MODE_NAMES:
         print(f"  {name:<12s} {counts[name]}")
-    print(f"figure = {options.output_dir / 'three_wheeled_robot.svg'}")
+    print(f"figure = {output_dir / 'three_wheeled_robot.svg'}")
+
+
+@dataclass(frozen=True)
+class Options:
+    """Run the three-wheeled robot parking example."""
+
+    steps: int = DEFAULT_STEPS
+    """Number of ticks."""
+    output_dir: Path = Path("docs/assets/examples/three_wheeled_robot")
+    """Where the figure, the structure graph and the animation are written."""
+
+
+def main() -> None:
+    options = cli.parse(Options)
+    system = build_system()
+    console.print_compile_summary(system)
+    system.run(options.steps)
+    samples = cast(list[LoggerSample], system.read(Logger.State.history))
+    figures.save_parking(system, samples, options.output_dir, initial_state=INITIAL_STATE)
+    print_result(samples, options.output_dir)
 
 
 if __name__ == "__main__":

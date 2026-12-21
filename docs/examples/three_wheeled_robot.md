@@ -48,10 +48,10 @@ Every tick starts with `ModeEstimator` in `sense`, enters exactly one guarded mo
 \dot{x} = v\cos\theta, \qquad
 \dot{y} = v\sin\theta, \qquad
 \dot{\theta} = \omega,
-\qquad |v| \le 1.0\ \mathrm{m/s}, \quad |\omega| \le 2.0\ \mathrm{rad/s}.
+\qquad |v| \le V_{\max} = 1.0\ \mathrm{m/s}, \quad |\omega| \le \Omega_{\max} = 2.0\ \mathrm{rad/s}.
 \]
 
-The node is an `rg.ODENode` inside `rg.ODESystem(nodes=(robot,), dt="0.02", backend="casadi", method="cvodes")`. It reads `Actuator.State.command`. The initial pose is \((1.8, 5.6, 0.6)\) and the goal is the origin with zero heading.
+The node is an `rg.ODENode` inside `rg.ODESystem(nodes=(robot,), dt=DT, backend="casadi", method="cvodes")` with `DT = "0.02"` s. It reads `Actuator.State.command`.
 
 ### 2. Supervisor
 
@@ -76,11 +76,19 @@ A flag rises below its enter threshold and stays set while its error is at or be
 \end{aligned}
 \]
 
-`Actuator` is listed after the mode controller in each mode phase and publishes the saturated command `(v, omega)` of the active mode; it is the only writer of `Actuator.State.command`.
+`Actuator` is listed after the mode controller in each mode phase and publishes the saturated command `(v, omega)` of the active mode; it is the only writer of `Actuator.State.command`. All discrete nodes run at `CONTROL_DT = "0.02"` s. `active_mode` stores one of the integer indices `MODE_TURN_TO_GOAL = 0`, `MODE_DRIVE = 1`, `MODE_FINAL_TURN = 2`, `MODE_HOLD = 3`, named by `MODE_NAMES`.
 
 ### 3. Scenario
 
-`DT = "0.02"` s, `CONTROL_DT = "0.02"` s, `INITIAL_STATE = (1.8, 5.6, 0.6)`, `V_MAX = 1.0` m/s, `OMEGA_MAX = 2.0` rad/s, `GAIN_DISTANCE = 0.8`, `GAIN_BEARING = 1.5`, `GAIN_TURN = 3.0`, the six hysteresis constants `AT_GOAL_ENTER = 0.03`, `AT_GOAL_EXIT = 0.10`, `FACING_ENTER = 1.2`, `FACING_EXIT = 1.6`, `HEADING_ENTER = 0.01`, `HEADING_EXIT = 0.05`, and `DEFAULT_STEPS = 800`. The mode indices are `MODE_TURN_TO_GOAL = 0`, `MODE_DRIVE = 1`, `MODE_FINAL_TURN = 2`, `MODE_HOLD = 3`, named by `MODE_NAMES`.
+The robot starts at \((x, y, \theta) = (1.8, 5.6, 0.6)\) m, m, rad, about \(5.88\) m from the origin with a heading of \(0.6\) rad. It must park at the origin \((0, 0)\) with heading \(0\) rad. The default run lasts 800 ticks, 16 s at the 0.02 s tick.
+
+| Part | Value |
+| --- | --- |
+| Start pose | `(1.8, 5.6, 0.6)` m, m, rad |
+| Goal | origin `(0, 0)`, heading `0` rad |
+| Default run | 800 ticks (16 s) |
+
+At the start `at_goal` and `facing` are false, so the robot first pivots in `turn_to_goal`, then drives toward the origin, turns to the parking heading and finally holds.
 
 ### 4. Logging
 
@@ -114,7 +122,7 @@ ticks per mode:
 figure = docs/assets/examples/three_wheeled_robot/three_wheeled_robot.svg
 ```
 
-The robot starts \(5.85\) m from the goal, pivots in `turn_to_goal`, drives in `drive`, turns to the parking heading in `final_turn`, and reaches `hold` at \(t = 12.38\) s. Its final position error is `0.029653` m, its heading error is `0.009653` rad, and both commands stay inside the bounds `1.000` m/s and `2.000` rad/s.
+The robot starts \(5.88\) m from the goal, pivots in `turn_to_goal`, drives in `drive`, turns to the parking heading in `final_turn`, and reaches `hold` at \(t = 12.38\) s. Its final position error is `0.029653` m, its heading error is `0.009653` rad, and both commands stay inside the bounds `1.000` m/s and `2.000` rad/s.
 
 ## Run it
 
