@@ -2,9 +2,9 @@
 
 Steps (the sections of this file and of the documentation page):
 
-1. Plant      - FreePendulum: uniform rod, no torque.
+1. Plant      - BASE_DT, gravity, rod length, damping, FreePendulum: uniform rod, no torque.
 2. Observer   - Observer: sine, cosine and angular velocity features.
-3. Scenario   - step, physical parameters and initial state.
+3. Scenario   - initial angle, initial angular velocity and default run length.
 4. Logging    - Logger: one sample per tick.
 """
 
@@ -22,26 +22,29 @@ from examples.free_pendulum import figures
 from examples.free_pendulum.figures import draw as draw
 from examples.utils import cli, console
 
-Sample = tuple[float, float, float, float, float]
-
-
 # ---------------------------------------------------------------------------
 # 1. Plant
 # ---------------------------------------------------------------------------
+BASE_DT = "0.01"  # s, integration step of the plant
+GRAVITY = 9.81  # m/s^2, gravitational acceleration
+LENGTH = 1.0  # m, rod length
+DAMPING = 0.08  # 1/s, angular damping coefficient
+
+
 class FreePendulum(rg.ODENode):
     """Uniform rigid rod pivoting at one end, with gravity and damping and no torque."""
 
     def __init__(
         self,
         *,
-        theta0: float | None = None,
-        omega0: float | None = None,
+        theta0: float,
+        omega0: float,
         gravity: float | None = None,
         length: float | None = None,
         damping: float | None = None,
     ) -> None:
-        self.theta0 = THETA0 if theta0 is None else theta0
-        self.omega0 = OMEGA0 if omega0 is None else omega0
+        self.theta0 = theta0
+        self.omega0 = omega0
         self.gravity = GRAVITY if gravity is None else gravity
         self.length = LENGTH if length is None else length
         self.damping = DAMPING if damping is None else damping
@@ -85,10 +88,6 @@ class Observer(rg.Node):
 # ---------------------------------------------------------------------------
 # 3. Scenario
 # ---------------------------------------------------------------------------
-BASE_DT = "0.01"  # s, integration step of the plant
-GRAVITY = 9.81  # m/s^2, gravitational acceleration
-LENGTH = 1.0  # m, rod length
-DAMPING = 0.08  # 1/s, angular damping coefficient
 THETA0 = 0.85  # rad, initial angle from the downward equilibrium
 OMEGA0 = 0.0  # rad/s, initial angular velocity
 DEFAULT_STEPS = 700  # ticks of the default run
@@ -97,6 +96,9 @@ DEFAULT_STEPS = 700  # ticks of the default run
 # ---------------------------------------------------------------------------
 # 4. Logging
 # ---------------------------------------------------------------------------
+Sample = tuple[float, float, float, float, float]
+
+
 class Logger(rg.Node):
     """Appends time, angle, observer features and angular velocity every tick."""
 
@@ -125,11 +127,10 @@ class Logger(rg.Node):
 def build_system() -> rg.PhasedReactiveSystem:
     """Wire the plant, the observer and the logger into two phases."""
     # 1. Plant
-    pendulum = FreePendulum()
+    pendulum = FreePendulum(theta0=THETA0, omega0=OMEGA0)
     plant = rg.ODESystem(nodes=(pendulum,), dt=BASE_DT)
     # 2. Observer
     observer = Observer()
-    # 3. Scenario: BASE_DT and the initial angle are the constants of section 3.
     # 4. Logging
     logger = Logger()
     # Phases and guards
@@ -162,6 +163,17 @@ def run(
     return cast(list[Sample], system.read(Logger.State.samples))
 
 
+def print_result(samples: list[Sample], output_dir: Path) -> None:
+    """Print the last sample and the figure path."""
+    time, theta, sin_angle, cos_angle, omega = samples[-1]
+    print(f"time={time:.2f}")
+    print(f"theta={theta:.6f}")
+    print(f"sin(theta)={sin_angle:.6f}")
+    print(f"cos(theta)={cos_angle:.6f}")
+    print(f"omega={omega:.6f}")
+    print(f"figure = {output_dir / 'free_pendulum.svg'}")
+
+
 @dataclass(frozen=True)
 class Options:
     """Run the free pendulum example."""
@@ -178,13 +190,7 @@ def main() -> None:
     console.print_compile_summary(system)
     samples = run(options.steps, system=system)
     figures.save_all(system, samples, options.output_dir)
-    time, theta, sin_angle, cos_angle, omega = samples[-1]
-    print(f"time={time:.2f}")
-    print(f"theta={theta:.6f}")
-    print(f"sin(theta)={sin_angle:.6f}")
-    print(f"cos(theta)={cos_angle:.6f}")
-    print(f"omega={omega:.6f}")
-    print(f"figure = {options.output_dir / 'free_pendulum.svg'}")
+    print_result(samples, options.output_dir)
 
 
 if __name__ == "__main__":

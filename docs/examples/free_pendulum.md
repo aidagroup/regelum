@@ -12,7 +12,7 @@ A continuous plant described by an ordinary differential equation is wrapped in 
 ## Where it comes from
 
 - M. Towers, A. Kwiatkowski, J. Terry, J. U. Balis, G. De Cola, T. Deleu, M. Goulão, A. Kallinteris, M. Krimmel, A. KG, R. Perez-Vicente, A. Pierré, S. Schulhoff, J. J. Tai, H. Tan, O. G. Younis, "Gymnasium: A Standard Interface for Reinforcement Learning Environments", arXiv:2407.17032, 2024. [https://arxiv.org/abs/2407.17032](https://arxiv.org/abs/2407.17032) and the Gymnasium Pendulum documentation, [https://gymnasium.farama.org/environments/classic_control/pendulum/](https://gymnasium.farama.org/environments/classic_control/pendulum/) - the uniform-rod pendulum model and its gravity coefficient \(3g/(2\ell)\).
-- The damping term, the downward angle convention, gravity \(9.81\ \mathrm{m/s^2}\), the rod length, the initial angle and the step size are written for this example.
+- The damping term, the downward angle convention, gravity, the rod length, the initial angle and the step size are written for this example.
 
 ## Structure
 
@@ -37,7 +37,7 @@ The plant is a uniform rigid rod of mass \(m\), length \(\ell\), pivoting at one
 \dot{\omega} = -\frac{3g}{2\ell}\sin\theta - d\omega.
 \]
 
-`FreePendulum` is an `rg.ODENode` with state `theta` and `omega`. Its `dstate` method returns the right-hand side above; `rg.ODESystem` integrates it at `BASE_DT`.
+`FreePendulum` is an `rg.ODENode` with state `theta` and `omega`. With \(g = 9.81\ \mathrm{m/s^2}\), \(\ell = 1.0\ \mathrm{m}\) and \(d = 0.08\ \mathrm{s^{-1}}\), its `dstate` method returns the right-hand side above and `rg.ODESystem` integrates it at `BASE_DT = "0.01"` s.
 
 ### 2. Observer
 
@@ -45,7 +45,13 @@ The plant is a uniform rigid rod of mass \(m\), length \(\ell\), pivoting at one
 
 ### 3. Scenario
 
-The constants are `BASE_DT = "0.01"` s, `GRAVITY = 9.81` m/s², `LENGTH = 1.0` m, `DAMPING = 0.08` s⁻¹, `THETA0 = 0.85` rad from the downward vertical and `OMEGA0 = 0.0` rad/s. The default run uses `700` ticks.
+The rod is released from rest at \(\theta_0 = 0.85\) rad from the downward vertical with angular velocity \(\omega_0 = 0.0\) rad/s. With no torque it swings and damps toward the downward equilibrium. The default run lasts 700 ticks (7 s).
+
+| Part | Value |
+| --- | --- |
+| Initial angle | 0.85 rad from the downward vertical |
+| Initial angular velocity | 0 rad/s |
+| Default run | 700 ticks (7 s) |
 
 ### 4. Logging
 
