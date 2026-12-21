@@ -12,8 +12,9 @@ The figure above shows, for each benchmark, the greedy rollout of the trained po
 ## Where it comes from
 
 - A. Bolychev, G. Malaniya, P. Osinenko, "Critic Monotone Envelope for Assisting Reinforcement Learning Agents", SSRN Electronic Journal, 2026. [DOI](https://doi.org/10.2139/ssrn.6899837) - all seven environments: their dynamics, costs and rewards, observation maps, initial-state distributions, goal and failure sets and time limits, ported from `calf_envelope/envs/` of [aidagroup/calf-envelope](https://github.com/aidagroup/calf-envelope) (`systems.py`, `goal_tasks.py`, `cartpole.py`, `cartpole_goal.py`, `auv.py`, `auv_goal.py`, `robot_nav.py`, `tasks.py`). The nominal policies and fallback regions of that package are not part of these benchmark dataclasses.
+- G. Malaniya, A. Bolychev, P. Osinenko, "A Universal Policy Wrapper With Guarantees", IEEE Access, 2026. [DOI](https://doi.org/10.1109/ACCESS.2026.3747895) - the cart-pole swing-up, contaminated-zone AUV and treasure-collecting robot formulations (Appendix E.2-E.4 of the preprint and the `calf-wrapper` files from which `calf_envelope/envs/cartpole.py`, `auv.py` and `robot_nav.py` are transcribed: dynamics, rewards, initial distributions, goals and time limits).
 - M. Towers et al., "Gymnasium: A Standard Interface for Reinforcement Learning Environments", arXiv:2407.17032, 2024. [arXiv](https://arxiv.org/abs/2407.17032) - the pendulum observation and reward form and the running normalisation statistics reused by PPO (see the [PPO page](rl_ppo.md)).
-- The numpy ports, the `Benchmark` protocol and the report are written for this example. The CALF agent paper (CDC 2024) and the policy-wrapper paper (IEEE Access 2026) were checked and are not sources of these seven benchmark configurations, so they are not cited as environment sources.
+- The numpy ports, the `Benchmark` protocol and the report are written for this example. The CALF agent paper (CDC 2024) was checked and is not a source of these seven benchmark configurations: it is a mobile-robot stabilization study and does not define them.
 
 ## Structure
 
@@ -36,12 +37,12 @@ with reward scale \(\rho\), goal bonus \(b\), failure penalty \(p\), goal set \(
 | `--benchmark` | State | Observation | Action | Goal set | Source |
 | --- | --- | --- | --- | --- | --- |
 | `pendulum` | \((\theta, \omega)\), \(\theta = 0\) upright | \((\cos\theta, \sin\theta, \omega)\) | torque \(\tau \in [-0.1, 0.1]\) N m | \(\lvert\operatorname{wrap}(\theta)\rvert \le 0.1\), \(\lvert\omega\rvert \le 0.5\) | `Pendulum` and `pendulum_goal` |
-| `cartpole` | \((x, \dot x, \theta, \dot\theta)\), \(\theta = 0\) upright | \((x, \dot x, \cos\theta, \sin\theta, \dot\theta)\) | force \(F \in [-10, 10]\) N | observation within \((0.3, 0.3, 0.05, 0.05, 0.05)\) of \((0, 0, 1, 0, 0)\) | `CartPoleSwingup` and `cartpole_goal` |
+| `cartpole` | \((x, \dot x, \theta, \dot\theta)\), \(\theta = 0\) upright | \((x, \dot x, \cos\theta, \sin\theta, \dot\theta)\) | force \(F \in [-10, 10]\) N | observation within \((0.3, 0.3, 0.05, 0.05, 0.05)\) of \((0, 0, 1, 0, 0)\) | `CartPoleSwingup` and `cartpole_goal` (CALF-Wrapper E.2) |
 | `two_tank` | levels \((h_1, h_2)\) | \((h_1 - 0.4, h_2 - 0.4)\) | inflow \(u \in [0, 1]\) | \(\max_i \lvert h_i - 0.4\rvert \le 0.05\) | `TwoTank` and `twotank_goal` |
-| `three_wheeled_robot` | robot pose, treasure position, radius and velocity, noise seed, step | robot \((x, y, \cos\theta, \sin\theta)\), exit, treasure \((x, y, r)\) | turn rate \(\omega \in [-\pi, \pi]\) | distance to \((0, 0.5)\) at most 0.05 | `RobotNavCatch` |
+| `three_wheeled_robot` | robot pose, treasure position, radius and velocity, noise seed, step | robot \((x, y, \cos\theta, \sin\theta)\), exit, treasure \((x, y, r)\) | turn rate \(\omega \in [-\pi, \pi]\) | distance to \((0, 0.5)\) at most 0.05 | `RobotNavCatch` (CALF-Wrapper E.4) |
 | `omnibot` | \((x, y)\) | \((x, y)\) | velocity \(u \in [-10, 10]^2\) | \(\lVert x\rVert \le 0.2\) | `Omnibot` and `omnibot_goal` |
 | `lunar_lander` | \((x, y, \theta, v_x, v_y, \omega)\) | state minus \((0, 1, 0, 0, 0, 0)\) | lateral force \(F_l \in [-30, 30]\), thrust \(F_t \in [-25, 25]\) | both supports on the ground, \(y > 0\), \(\lvert\operatorname{wrap}(\theta)\rvert \le 0.2\) | `LunarLander` and `lander_goal` |
-| `auv` | \((x, y, \theta, v_x, v_y, \omega)\) | \((x, y, \cos\theta, \sin\theta, v_x, v_y, \omega)\) | body-frame thrusts \((F_{\parallel}, F_{\perp}) \in [-1, 1] \times [-0.5, 0.5]\) | \(\lvert x\rvert \le 0.4\), \(y \ge 4\) | `AUV` and `auv_goal` |
+| `auv` | \((x, y, \theta, v_x, v_y, \omega)\) | \((x, y, \cos\theta, \sin\theta, v_x, v_y, \omega)\) | body-frame thrusts \((F_{\parallel}, F_{\perp}) \in [-1, 1] \times [-0.5, 0.5]\) | \(\lvert x\rvert \le 0.4\), \(y \ge 4\) | `AUV` and `auv_goal` (CALF-Wrapper E.3) |
 
 The two tanks, the omnibot and the lander have a workspace: leaving it ends the episode with the failure penalty. The robot catches a drifting treasure before reaching the exit; the underwater vehicle pays an extra cost in the contaminated zone. The full reward and cost expressions are in the docstrings of the benchmark modules below.
 
