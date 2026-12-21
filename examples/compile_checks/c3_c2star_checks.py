@@ -96,7 +96,7 @@ def main() -> None:
 
     system = build_c2star_system()
     console.print_compile_summary(system)
-    print("C2* status = pass")
+    console.print_check_outcomes(system, "C2*")
 
 
 if __name__ == "__main__":

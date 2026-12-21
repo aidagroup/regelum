@@ -92,35 +92,22 @@ class Options:
 
 def main() -> None:
     options = cli.parse(Options)
-    print("=== bounded loop, max_steps=8, threshold=3 ===")
-    system = build_system(max_steps=8, threshold=3)
-    console.print_compile_summary(system)
-    print(f"issues = {len(system.compile_report.issues)}")
-
-    records = system.step()
-    trace = " -> ".join(record.phase for record in records)
-    snap = system.snapshot()
-    print(f"trace      = {trace} -> stop")
-    print(f"final c    = {snap['Accumulator.counter']}")
-    print(f"steps run  = {len(records)}  (early exit at threshold=3)")
-    counts_early = [0] + [int(record.state["counter"]) for record in records]
-
-    print()
-    print("=== bounded loop, max_steps=4, threshold=999 (cap dominates) ===")
-    capped = build_system(max_steps=4, threshold=999)
-    console.print_compile_summary(capped)
-    capped_records = capped.step()
-    trace = " -> ".join(record.phase for record in capped_records)
-    print(f"trace      = {trace} -> stop")
-    print(f"final c    = {capped.snapshot()['Accumulator.counter']}")
-    print(f"steps run  = {len(capped_records)}  (no early exit, cap = 4)")
-    counts_capped = [0] + [int(record.state["counter"]) for record in capped_records]
-
-    runs = [
-        ("max_steps=8, threshold=3", counts_early),
-        ("max_steps=4, threshold=999", counts_capped),
-    ]
-    figures.save_all(system, runs, options.output_dir)
+    runs = []
+    cases = ((8, 3), (4, 999))
+    for max_steps, threshold in cases:
+        print(f"=== bounded loop, max_steps={max_steps}, threshold={threshold} ===")
+        system = build_system(max_steps=max_steps, threshold=threshold)
+        console.print_compile_summary(system)
+        print(f"issues = {len(system.compile_report.issues)}")
+        records = system.step()
+        final = system.snapshot()["Accumulator.counter"]
+        print(f"trace      = {' -> '.join(record.phase for record in records)} -> stop")
+        print(f"final c    = {final}")
+        print(f"steps run  = {len(records)}, early exit = {final < max_steps}")
+        print()
+        counts = [0] + [int(record.state["counter"]) for record in records]
+        runs.append((f"max_steps={max_steps}, threshold={threshold}", counts))
+    figures.save_all(build_system(*cases[0]), runs, options.output_dir)
 
 
 if __name__ == "__main__":

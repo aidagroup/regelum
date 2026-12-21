@@ -215,7 +215,7 @@ def main() -> None:
     try:
         build_bad_c1_system()
     except rg.CompileError as exc:
-        print("bad system: compile=False")
+        print(f"bad system: compile={exc.report.ok}, verified={exc.report.verified}")
         for issue in exc.report.issues:
             print(f"{issue.location}: {issue.message}")
         return

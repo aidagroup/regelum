@@ -91,7 +91,8 @@ def main() -> None:
         for issue in (*report.issues, *report.not_verified):
             print(f"{issue.location}: {issue.message}")
     else:
-        print("dead cycle: accepted")
+        report = dead.compile_report
+        print(f"dead cycle: compile={report.ok}, verified={report.verified}")
         console.print_compile_summary(dead)
 
     try:

@@ -6,13 +6,13 @@ Minimal accepted and rejected models for the C1, C3 and C2\* compile checks.
 | --- | --- | --- |
 | `bounded_loop.py` | C1, C3; C2\* vacuous (acyclic chain) | pass |
 | `c1_violation.py` | C1 | fail |
-| `c2star_cycle.py` | C2\* | pass (dead cycle), fail (live cycle) |
+| `c2star_cycle.py` | C2\* | verified (dead cycle), not verified (live cycle) |
 | `c2star_split_writes.py` | C2\* | pass |
 | `c3_c2star_checks.py` | C3 and C2\* | fail (C3), pass (C2\*) |
 | `c3_violation.py` | C3 | fail |
 | `complex_c3_partition.py` | C3 | pass (ok partition), fail (overlap) |
 | `complex_safety_loop.py` | C1 | pass (phased loop), fail (coupled phase) |
-| `unconditional_cycle.py` | C2\* | fail |
+| `unconditional_cycle.py` | C2\* | not verified |
 
 ## What this example shows
 
@@ -111,7 +111,12 @@ phase schedules: diagnose=('Diagnostics',) | normal=('NormalMode',) | degraded=(
 ```
 
 `c3_c2star_checks.py` prints the same C3 violation for `build_c3_violation()`
-and then shows an accepted C2\* cycle.
+and then the outcome of the C2\* check of an accepted cycle:
+
+```text
+verified = True
+C2*:{0, 1} = verified
+```
 
 ### 3. C2\*: bounded internal paths in cyclic components
 
@@ -135,19 +140,19 @@ Fixed examples: `c2star_cycle.py` (`build_dead_cycle_system`) owns `Mode.flag`
 only in phase `a`, so the return guard from `b` to `a` is dead; it is accepted:
 
 ```text
-dead cycle: accepted
+dead cycle: compile=True, verified=True
 compile_ok = True, verified = True
 phase schedules: a=('Mode',) | b=()
 ```
 
 `c2star_split_writes.py` writes `X.x` in `phi0` and `Y.y` in `phi1`; the cycle
-is dead after one traversal:
+is dead after one traversal, and the C2\* check of the component verifies it:
 
 ```text
 compile_ok = True, verified = True
 phase schedules: phi0=('X',) | phi1=('Y',)
-C2* status = pass
-cycle phi0 -> phi1 -> phi0 is dead after one traversal
+verified = True
+C2*:{phi0, phi1} = verified
 ```
 
 `bounded_loop.py` avoids the cyclic check entirely by unrolling the loop into
@@ -177,14 +182,15 @@ phase schedules: step_0=('Accumulator',) | step_1=('Accumulator',) | step_2=('Ac
 issues = 0
 trace      = step_0 -> step_1 -> step_2 -> stop
 final c    = 3
-steps run  = 3  (early exit at threshold=3)
+steps run  = 3, early exit = True
 
-=== bounded loop, max_steps=4, threshold=999 (cap dominates) ===
+=== bounded loop, max_steps=4, threshold=999 ===
 compile_ok = True, verified = True
 phase schedules: step_0=('Accumulator',) | step_1=('Accumulator',) | step_2=('Accumulator',) | step_3=('Accumulator',)
+issues = 0
 trace      = step_0 -> step_1 -> step_2 -> step_3 -> stop
 final c    = 4
-steps run  = 4  (no early exit, cap = 4)
+steps run  = 4, early exit = False
 ```
 
 Both systems compile verified; the first stops at the threshold after three
