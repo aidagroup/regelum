@@ -1,56 +1,60 @@
+"""Two inverter static droop control in a three-phase microgrid.
+
+Two three-phase inverters feed a shared AC network and load through output
+filters.  Inverter 1 is the master: it measures the power at its LC filter,
+shifts frequency and voltage setpoints by static droop, and forms the AC bus
+with a voltage and current PI loop.  Inverter 2 is the slave: it synchronizes
+to the local capacitor voltage with a PLL and injects current according to an
+inverse droop law.  A discrete scenario switches the load resistance from R to
+2R and back to R during the run.
+
+Steps (the sections of this file and of the documentation page):
+
+1. Inverters and LCL filters - Inverter1, Inverter2, Lc1, Lcl1
+2. Network/load             - Lc2, ResistanceScenario, Rl1
+3. Droop control            - MasterDroop, MasterLc1VPI, MasterLc1IPI,
+                               SlavePLL, SlaveInverseDroop, SlaveLcl1IPI
+4. Logging                  - Logger
+"""
+
 from __future__ import annotations
 
-import argparse
 import math
-import sys
-from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
 import numpy as np
-from matplotlib.axes import Axes
-from matplotlib.figure import Figure
 
 import regelum as rg
+from examples.two_inverter_static_droop import figures
+from examples.utils import cli, console
 
-if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-from examples.utils import figstyle
-
-VoltageResistanceSample = tuple[float, float, float, float, float]
-
-
-def repo_root() -> Path:
-    for parent in Path(__file__).resolve().parents:
-        if (parent / "pyproject.toml").exists() and (parent / "src" / "regelum").exists():
-            return parent
-    raise RuntimeError("Could not locate the regelum repository root.")
-
-
-DEFAULT_OUTPUT = (
-    repo_root()
-    / "docs"
-    / "assets"
-    / "examples"
-    / "two_inverter_static_droop"
-    / "lcl1_voltage_and_resistance.svg"
-)
-DEFAULT_CAPACITOR_OUTPUT = (
-    repo_root()
-    / "docs"
-    / "assets"
-    / "examples"
-    / "two_inverter_static_droop"
-    / "lcl1_capacitor_voltages.svg"
-)
+ELECTRICAL_DT = "0.00005"
+"""Integration step of the electrical ODESystem, seconds."""
+NODE_DT = 0.5e-4
+"""Step of every discrete control and scenario node, seconds."""
+V_NOM = 230.0 * math.sqrt(2.0)
+"""Nominal phase voltage peak, volts."""
+FREQ_NOM = 50.0
+"""Nominal grid frequency, hertz."""
+I_LIM = 30.0
+"""Current reference limit, amperes."""
+V_DC = 1000.0
+"""DC link voltage of both inverters, volts."""
+FILTER_INDUCTANCE = 0.001
+"""Inductance of every LC/LCL/load branch, henries."""
+FILTER_CAPACITANCE = 1.0e-5
+"""Capacitance of every LC/LCL filter, farads."""
+BASE_RESISTANCE = 20.0
+"""Nominal load resistance, ohms."""
+DEFAULT_STEPS = 2000
+"""Default number of ticks."""
 
 
-def _trim_yticks(ax: Axes) -> None:
-    low, high = ax.get_ylim()
-    ax.set_yticks([tick for tick in ax.get_yticks() if low <= tick <= high])
-
-
+# ---------------------------------------------------------------------------
+# Shared three-phase and PI helper math
+# ---------------------------------------------------------------------------
 def zero_abc() -> np.ndarray:
     return np.zeros(3, dtype=float)
 
@@ -171,50 +175,167 @@ def advance_phase_turns(phase_turns: float, frequency_hz: float, dt: float) -> f
     return next_phase
 
 
-def draw_capacitor_voltages(samples: Sequence[VoltageResistanceSample]) -> Figure:
-    """Three-phase LCL1 capacitor voltages of the run."""
-    th = figstyle.theme()
-    time = [row[0] for row in samples]
-    fig, ax = figstyle.figure(7.2, 3.4)
-    ax.plot(time, [row[1] for row in samples], color=th.series[0], label="phase A")
-    ax.plot(time, [row[2] for row in samples], color=th.series[1], label="phase B")
-    ax.plot(time, [row[3] for row in samples], color=th.series[2], label="phase C")
-    figstyle.title(ax, "LCL1 capacitor voltages", unit="volts")
-    figstyle.legend(ax)
-    _trim_yticks(ax)
-    ax.set_xlabel("time (s)")
-    ax.set_xlim(time[0], time[-1])
-    return fig
+# ---------------------------------------------------------------------------
+# 1. Inverters and LCL filters
+# ---------------------------------------------------------------------------
+class Inverter1(rg.Node):
+    def __init__(self, *, v_dc: float = V_DC) -> None:
+        self.gain = 0.5 * v_dc
+
+    class Inputs(rg.NodeInputs):
+        modulation: np.ndarray = rg.src(lambda: MasterLc1IPI.State.modulation)
+
+    class State(rg.NodeState):
+        v_abc: np.ndarray = rg.var(init=zero_abc)
+
+    def update(self, inputs: Inputs) -> State:
+        return self.State(v_abc=inputs.modulation * self.gain)
 
 
-def draw(system: rg.PhasedReactiveSystem, samples: Sequence[VoltageResistanceSample]) -> Figure:
-    """Phase graph, LCL1 capacitor voltages and switched load resistance."""
-    th = figstyle.theme()
-    time = [row[0] for row in samples]
-    board = figstyle.storyboard(system, side="left", plot_height=4.2, show_nodes=False)
-    voltage_ax, resistance_ax = board.plots.subplots(2, 1, sharex=True)
-    voltage_ax.plot(time, [row[1] for row in samples], color=th.series[0], label="phase A")
-    voltage_ax.plot(time, [row[2] for row in samples], color=th.series[1], label="phase B")
-    voltage_ax.plot(time, [row[3] for row in samples], color=th.series[2], label="phase C")
-    figstyle.title(voltage_ax, "LCL1 capacitor voltages", unit="volts")
-    figstyle.legend(voltage_ax)
-    _trim_yticks(voltage_ax)
+class Inverter2(rg.Node):
+    def __init__(self, *, v_dc: float = V_DC) -> None:
+        self.gain = 0.5 * v_dc
 
-    resistance_ax.step(time, [row[4] for row in samples], where="post", color=th.series[0])
-    figstyle.title(resistance_ax, "Load resistance", unit="ohms")
-    _trim_yticks(resistance_ax)
-    resistance_ax.set_xlabel("time (s)")
-    resistance_ax.set_xlim(time[0], time[-1])
-    return board.fig
+    class Inputs(rg.NodeInputs):
+        modulation: np.ndarray = rg.src(lambda: SlaveLcl1IPI.State.modulation)
+
+    class State(rg.NodeState):
+        v_abc: np.ndarray = rg.var(init=zero_abc)
+
+    def update(self, inputs: Inputs) -> State:
+        return self.State(v_abc=inputs.modulation * self.gain)
 
 
+class Lc1(rg.ODENode):
+    def __init__(
+        self, *, inductance: float = FILTER_INDUCTANCE, capacitance: float = FILTER_CAPACITANCE
+    ) -> None:
+        self.inductance = inductance
+        self.capacitance = capacitance
+
+    class State(rg.NodeState):
+        v_abc: np.ndarray = rg.var(init=zero_abc)
+        i_abc: np.ndarray = rg.var(init=zero_abc)
+
+    def dstate(
+        self,
+        state: State,
+        inverter_v_abc: np.ndarray = rg.src(Inverter1.State.v_abc),
+        lcl1_bus_i_abc: np.ndarray = rg.src(lambda: Lcl1.State.bus_i_abc),
+        lc2_i_abc: np.ndarray = rg.src(lambda: Lc2.State.i_abc),
+    ) -> State:  # ty: ignore[invalid-method-override]
+        return self.State(
+            v_abc=(state.i_abc + lcl1_bus_i_abc - lc2_i_abc) / self.capacitance,
+            i_abc=(inverter_v_abc - state.v_abc) / self.inductance,
+        )
+
+
+class Lcl1(rg.ODENode):
+    def __init__(
+        self, *, inductance: float = FILTER_INDUCTANCE, capacitance: float = FILTER_CAPACITANCE
+    ) -> None:
+        self.inductance = inductance
+        self.capacitance = capacitance
+
+    class State(rg.NodeState):
+        v_abc: np.ndarray = rg.var(init=zero_abc)
+        inv_i_abc: np.ndarray = rg.var(init=zero_abc)
+        bus_i_abc: np.ndarray = rg.var(init=zero_abc)
+
+    def dstate(
+        self,
+        state: State,
+        inverter_v_abc: np.ndarray = rg.src(Inverter2.State.v_abc),
+        bus_v_abc: np.ndarray = rg.src(Lc1.State.v_abc),
+    ) -> State:  # ty: ignore[invalid-method-override]
+        return self.State(
+            v_abc=(state.inv_i_abc - state.bus_i_abc) / self.capacitance,
+            inv_i_abc=(inverter_v_abc - state.v_abc) / self.inductance,
+            bus_i_abc=(state.v_abc - bus_v_abc) / self.inductance,
+        )
+
+
+# ---------------------------------------------------------------------------
+# 2. Network/load
+# ---------------------------------------------------------------------------
+class Lc2(rg.ODENode):
+    def __init__(
+        self, *, inductance: float = FILTER_INDUCTANCE, capacitance: float = FILTER_CAPACITANCE
+    ) -> None:
+        self.inductance = inductance
+        self.capacitance = capacitance
+
+    class State(rg.NodeState):
+        v_abc: np.ndarray = rg.var(init=zero_abc)
+        i_abc: np.ndarray = rg.var(init=zero_abc)
+
+    def dstate(
+        self,
+        state: State,
+        bus_v_abc: np.ndarray = rg.src(Lc1.State.v_abc),
+        rl1_i_abc: np.ndarray = rg.src(lambda: Rl1.State.i_abc),
+    ) -> State:  # ty: ignore[invalid-method-override]
+        return self.State(
+            v_abc=(state.i_abc - rl1_i_abc) / self.capacitance,
+            i_abc=(bus_v_abc - state.v_abc) / self.inductance,
+        )
+
+
+class ResistanceScenario(rg.Node):
+    def __init__(
+        self,
+        *,
+        base_resistance: float = BASE_RESISTANCE,
+        first_switch_tick: int,
+        second_switch_tick: int,
+    ) -> None:
+        self.base_resistance = base_resistance
+        self.first_switch_tick = first_switch_tick
+        self.second_switch_tick = second_switch_tick
+
+    class Inputs(rg.NodeInputs):
+        tick: int = rg.src(rg.Clock.tick)
+
+    class State(rg.NodeState):
+        resistance: float = rg.var(init=BASE_RESISTANCE)
+
+    def update(self, inputs: Inputs) -> State:
+        if inputs.tick < self.first_switch_tick:
+            resistance = self.base_resistance
+        elif inputs.tick < self.second_switch_tick:
+            resistance = 2.0 * self.base_resistance
+        else:
+            resistance = self.base_resistance
+        return self.State(resistance=resistance)
+
+
+class Rl1(rg.ODENode):
+    def __init__(self, *, inductance: float = FILTER_INDUCTANCE) -> None:
+        self.inductance = inductance
+
+    class Inputs(rg.NodeInputs):
+        lc2_v_abc: np.ndarray = rg.src(Lc2.State.v_abc)
+        resistance: float = rg.src(ResistanceScenario.State.resistance)
+
+    class State(rg.NodeState):
+        i_abc: np.ndarray = rg.var(init=zero_abc)
+
+    def dstate(self, inputs: Inputs, state: State) -> State:  # ty: ignore[invalid-method-override]
+        return self.State(
+            i_abc=(inputs.lc2_v_abc - inputs.resistance * state.i_abc) / self.inductance,
+        )
+
+
+# ---------------------------------------------------------------------------
+# 3. Droop control
+# ---------------------------------------------------------------------------
 class MasterDroop(rg.Node):
     def __init__(
         self,
         *,
-        dt: float = 0.5e-4,
-        v_nom: float = 230.0 * math.sqrt(2.0),
-        freq_nom: float = 50.0,
+        dt: float = NODE_DT,
+        v_nom: float = V_NOM,
+        freq_nom: float = FREQ_NOM,
     ) -> None:
         self.dt = dt
         self.v_nom = v_nom
@@ -264,7 +385,7 @@ class MasterDroop(rg.Node):
 
 
 class MasterLc1VPI(rg.Node):
-    def __init__(self, *, dt: float = 0.5e-4, i_lim: float = 30.0) -> None:
+    def __init__(self, *, dt: float = NODE_DT, i_lim: float = I_LIM) -> None:
         self.dt = dt
         self.i_lim = i_lim
 
@@ -299,7 +420,7 @@ class MasterLc1VPI(rg.Node):
 
 
 class MasterLc1IPI(rg.Node):
-    def __init__(self, *, dt: float = 0.5e-4) -> None:
+    def __init__(self, *, dt: float = NODE_DT) -> None:
         self.dt = dt
 
     class Inputs(rg.NodeInputs):
@@ -329,7 +450,7 @@ class MasterLc1IPI(rg.Node):
 
 
 class SlavePLL(rg.Node):
-    def __init__(self, *, dt: float = 0.5e-4, f_nom: float = 50.0) -> None:
+    def __init__(self, *, dt: float = NODE_DT, f_nom: float = FREQ_NOM) -> None:
         self.dt = dt
         self.f_nom = f_nom
 
@@ -367,9 +488,9 @@ class SlaveInverseDroop(rg.Node):
     def __init__(
         self,
         *,
-        dt: float = 0.5e-4,
-        v_nom: float = 230.0 * math.sqrt(2.0),
-        i_lim: float = 30.0,
+        dt: float = NODE_DT,
+        v_nom: float = V_NOM,
+        i_lim: float = I_LIM,
     ) -> None:
         self.dt = dt
         self.v_nom = v_nom
@@ -435,7 +556,7 @@ class SlaveInverseDroop(rg.Node):
 
 
 class SlaveLcl1IPI(rg.Node):
-    def __init__(self, *, dt: float = 0.5e-4) -> None:
+    def __init__(self, *, dt: float = NODE_DT) -> None:
         self.dt = dt
 
     class Inputs(rg.NodeInputs):
@@ -473,190 +594,67 @@ class SlaveLcl1IPI(rg.Node):
         return self.State(modulation=modulation, integral=integral, windup=windup)
 
 
-class Inverter1(rg.Node):
-    def __init__(self, *, v_dc: float = 1000.0) -> None:
-        self.gain = 0.5 * v_dc
-
-    class Inputs(rg.NodeInputs):
-        modulation: np.ndarray = rg.src(MasterLc1IPI.State.modulation)
-
-    class State(rg.NodeState):
-        v_abc: np.ndarray = rg.var(init=zero_abc)
-
-    def update(self, inputs: Inputs) -> State:
-        return self.State(v_abc=inputs.modulation * self.gain)
-
-
-class Inverter2(rg.Node):
-    def __init__(self, *, v_dc: float = 1000.0) -> None:
-        self.gain = 0.5 * v_dc
-
-    class Inputs(rg.NodeInputs):
-        modulation: np.ndarray = rg.src(SlaveLcl1IPI.State.modulation)
-
-    class State(rg.NodeState):
-        v_abc: np.ndarray = rg.var(init=zero_abc)
-
-    def update(self, inputs: Inputs) -> State:
-        return self.State(v_abc=inputs.modulation * self.gain)
-
-
-class ResistanceScenario(rg.Node):
-    def __init__(
-        self,
-        *,
-        base_resistance: float = 20.0,
-        first_switch_tick: int,
-        second_switch_tick: int,
-    ) -> None:
-        self.base_resistance = base_resistance
-        self.first_switch_tick = first_switch_tick
-        self.second_switch_tick = second_switch_tick
-
-    class Inputs(rg.NodeInputs):
-        tick: int = rg.src(rg.Clock.tick)
-
-    class State(rg.NodeState):
-        resistance: float = rg.var(init=20.0)
-
-    def update(self, inputs: Inputs) -> State:
-        if inputs.tick < self.first_switch_tick:
-            resistance = self.base_resistance
-        elif inputs.tick < self.second_switch_tick:
-            resistance = 2.0 * self.base_resistance
-        else:
-            resistance = self.base_resistance
-        return self.State(resistance=resistance)
-
-
-class Lc1(rg.ODENode):
-    def __init__(self, *, inductance: float = 0.001, capacitance: float = 1.0e-5) -> None:
-        self.inductance = inductance
-        self.capacitance = capacitance
-
-    class State(rg.NodeState):
-        v_abc: np.ndarray = rg.var(init=zero_abc)
-        i_abc: np.ndarray = rg.var(init=zero_abc)
-
-    def dstate(
-        self,
-        state: State,
-        inverter_v_abc: np.ndarray = rg.src(Inverter1.State.v_abc),
-        lcl1_bus_i_abc: np.ndarray = rg.src(lambda: Lcl1.State.bus_i_abc),
-        lc2_i_abc: np.ndarray = rg.src(lambda: Lc2.State.i_abc),
-    ) -> State:  # ty: ignore[invalid-method-override]
-        return self.State(
-            v_abc=(state.i_abc + lcl1_bus_i_abc - lc2_i_abc) / self.capacitance,
-            i_abc=(inverter_v_abc - state.v_abc) / self.inductance,
-        )
-
-
-class Lcl1(rg.ODENode):
-    def __init__(self, *, inductance: float = 0.001, capacitance: float = 1.0e-5) -> None:
-        self.inductance = inductance
-        self.capacitance = capacitance
-
-    class State(rg.NodeState):
-        v_abc: np.ndarray = rg.var(init=zero_abc)
-        inv_i_abc: np.ndarray = rg.var(init=zero_abc)
-        bus_i_abc: np.ndarray = rg.var(init=zero_abc)
-
-    def dstate(
-        self,
-        state: State,
-        inverter_v_abc: np.ndarray = rg.src(Inverter2.State.v_abc),
-        bus_v_abc: np.ndarray = rg.src(Lc1.State.v_abc),
-    ) -> State:  # ty: ignore[invalid-method-override]
-        return self.State(
-            v_abc=(state.inv_i_abc - state.bus_i_abc) / self.capacitance,
-            inv_i_abc=(inverter_v_abc - state.v_abc) / self.inductance,
-            bus_i_abc=(state.v_abc - bus_v_abc) / self.inductance,
-        )
-
-
-class Lc2(rg.ODENode):
-    def __init__(self, *, inductance: float = 0.001, capacitance: float = 1.0e-5) -> None:
-        self.inductance = inductance
-        self.capacitance = capacitance
-
-    class State(rg.NodeState):
-        v_abc: np.ndarray = rg.var(init=zero_abc)
-        i_abc: np.ndarray = rg.var(init=zero_abc)
-
-    def dstate(
-        self,
-        state: State,
-        bus_v_abc: np.ndarray = rg.src(Lc1.State.v_abc),
-        rl1_i_abc: np.ndarray = rg.src(lambda: Rl1.State.i_abc),
-    ) -> State:  # ty: ignore[invalid-method-override]
-        return self.State(
-            v_abc=(state.i_abc - rl1_i_abc) / self.capacitance,
-            i_abc=(bus_v_abc - state.v_abc) / self.inductance,
-        )
-
-
-class Rl1(rg.ODENode):
-    def __init__(self, *, inductance: float = 0.001) -> None:
-        self.inductance = inductance
-
-    class Inputs(rg.NodeInputs):
-        lc2_v_abc: np.ndarray = rg.src(Lc2.State.v_abc)
-        resistance: float = rg.src(ResistanceScenario.State.resistance)
-
-    class State(rg.NodeState):
-        i_abc: np.ndarray = rg.var(init=zero_abc)
-
-    def dstate(self, inputs: Inputs, state: State) -> State:  # ty: ignore[invalid-method-override]
-        return self.State(
-            i_abc=(inputs.lc2_v_abc - inputs.resistance * state.i_abc) / self.inductance,
-        )
+# ---------------------------------------------------------------------------
+# 4. Logging
+# ---------------------------------------------------------------------------
+Sample = tuple[float, float, float, float, float, float]
+"""One logged tick: time (s), LCL1 phase A/B/C voltages (V), load resistance (ohm), droop frequency (Hz)."""
 
 
 class Logger(rg.Node):
+    """Records the LCL1 capacitor voltages, load resistance and droop frequency."""
+
     class Inputs(rg.NodeInputs):
         time_s: float = rg.src(rg.Clock.time)
         lcl1_v_abc: np.ndarray = rg.src(Lcl1.State.v_abc)
         resistance: float = rg.src(ResistanceScenario.State.resistance)
+        frequency_hz: float = rg.src(MasterDroop.State.frequency_hz)
 
     class State(rg.NodeState):
-        samples: list[VoltageResistanceSample] = rg.var(init=list)
+        samples: list[Sample] = rg.var(init=list)
 
     def update(self, inputs: Inputs, prev_state: State) -> State:
-        sample = (
+        sample: Sample = (
             inputs.time_s,
             float(inputs.lcl1_v_abc[0]),
             float(inputs.lcl1_v_abc[1]),
             float(inputs.lcl1_v_abc[2]),
             inputs.resistance,
+            inputs.frequency_hz,
         )
         prev_state.samples.append(sample)
         return self.State(samples=prev_state.samples)
 
 
-def build_system(*, steps: int = 2000) -> rg.PhasedReactiveSystem:
+def build_system(*, steps: int = DEFAULT_STEPS) -> rg.PhasedReactiveSystem:
+    """Wire the electrical network, controllers and logger into one tick."""
+    # 1. Inverters and LCL filters
+    inverter1 = Inverter1()
+    inverter2 = Inverter2()
+    lc1 = Lc1()
+    lcl1 = Lcl1()
+    # 2. Network/load
+    lc2 = Lc2()
+    resistance = ResistanceScenario(
+        first_switch_tick=steps // 3,
+        second_switch_tick=2 * steps // 3,
+    )
+    rl1 = Rl1()
+    electrical = rg.ODESystem(
+        nodes=(lc1, lcl1, lc2, rl1),
+        dt=ELECTRICAL_DT,
+        backend="casadi",
+        method="cvodes",
+        options={"abstol": 1e-9, "reltol": 1e-8},
+    )
+    # 3. Droop control
     master_droop = MasterDroop()
     master_lc1_v_pi = MasterLc1VPI()
     master_lc1_i_pi = MasterLc1IPI()
     slave_pll = SlavePLL()
     slave_inverse_droop = SlaveInverseDroop()
     slave_lcl1_i_pi = SlaveLcl1IPI()
-    inverter1 = Inverter1()
-    inverter2 = Inverter2()
-    resistance = ResistanceScenario(
-        first_switch_tick=steps // 3,
-        second_switch_tick=2 * steps // 3,
-    )
-    lc1 = Lc1()
-    lcl1 = Lcl1()
-    lc2 = Lc2()
-    rl1 = Rl1()
-    electrical = rg.ODESystem(
-        nodes=(lc1, lcl1, lc2, rl1),
-        dt="0.00005",
-        backend="casadi",
-        method="cvodes",
-        options={"abstol": 1e-9, "reltol": 1e-8},
-    )
+    # 4. Logging
     logger = Logger()
 
     return rg.PhasedReactiveSystem(
@@ -682,23 +680,31 @@ def build_system(*, steps: int = 2000) -> rg.PhasedReactiveSystem:
     )
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--steps", type=int, default=2000)
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument("--capacitor-output", type=Path, default=DEFAULT_CAPACITOR_OUTPUT)
-    args = parser.parse_args()
+def run(system: rg.PhasedReactiveSystem, steps: int = DEFAULT_STEPS) -> list[Sample]:
+    """Run the system for ``steps`` ticks and return the logged samples."""
+    system.run(steps)
+    return cast(list[Sample], system.read(Logger.State.samples))
 
-    system = build_system(steps=args.steps)
-    system.run(args.steps)
-    snapshot = system.snapshot()
-    samples = cast(list[VoltageResistanceSample], snapshot["Logger.samples"])
-    figstyle.save(lambda: draw(system, samples), args.output)
-    figstyle.save(lambda: draw_capacitor_voltages(samples), args.capacitor_output)
-    print(f"steps={args.steps}")
+
+@dataclass(frozen=True)
+class Options:
+    """Run the two-inverter static droop example."""
+
+    steps: int = DEFAULT_STEPS
+    """Number of ticks."""
+    output_dir: Path = Path("docs/assets/examples/two_inverter_static_droop")
+    """Where the figure, the structure graph and the animation are written."""
+
+
+def main() -> None:
+    options = cli.parse(Options)
+    system = build_system(steps=options.steps)
+    console.print_compile_summary(system)
+    samples = run(system, options.steps)
+    written = figures.save_all(system, samples, options.output_dir)
+    print(f"steps={options.steps}")
     print(f"samples={len(samples)}")
-    print(args.output.resolve())
-    print(args.capacitor_output.resolve())
+    print("figures written: " + ", ".join(str(path) for path in written))
 
 
 if __name__ == "__main__":

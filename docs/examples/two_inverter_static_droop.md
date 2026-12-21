@@ -1,418 +1,159 @@
 # Two Inverter Static Droop Control
 
-This example simulates a native two-inverter network inspired by the
-[OpenModelica two inverter static droop control example](https://upb-lea.github.io/openmodelica-microgrid-gym/parts/user_guide/examples/two_inverter_static_droop_control.html).
-The original OpenModelica network is useful as the physical schematic: two
-three-phase inverters feed a shared AC network and load through output filters.
+A three-phase microgrid with a master voltage-forming inverter on a static direct droop controller and a slave PLL-based inverse droop inverter, sharing an AC bus and a switched load resistance.
 
-![Two inverter network](../assets/examples/two_inverter_static_droop/network.png)
+![Two-inverter static droop animation](../assets/examples/two_inverter_static_droop/two_inverter_static_droop.gif#only-light)
+![Two-inverter static droop animation](../assets/examples/two_inverter_static_droop/two_inverter_static_droop-dark.gif#only-dark)
 
-The upper branch is the master inverter. It is voltage-forming: it tries to
-shape the AC bus voltage and frequency. The lower branch is the slave inverter.
-It synchronizes to the local voltage and injects controlled \(i_{abc}\)
-according to the inverse droop law. In the original network image, the upper
-branch uses an LC filter `lc1`; the lower branch uses an LCL filter `lcl1`; the
-right side is the shared load network.
+## What this example shows
 
-The runnable Regelum example lives in
-`examples/two_inverter_static_droop/two_inverter_static_droop.py`. It is a complete standalone
-script with the controller, branch dynamics, PRS construction, and plotting in
-one file, so it can be simulated without an OpenModelica/FMU runtime.
+Two inverters feed a shared AC network and load through filters. The master inverter is voltage-forming: it measures the power at its LC filter, shifts its frequency and voltage setpoints by filtered static droop, and forms the bus through voltage and current PI loops. The slave synchronizes to its local capacitor voltage with a PLL and injects current by an inverse droop law. A discrete scenario switches the load resistance from \(R\) to \(2R\) and back to \(R\). The example exercises continuous `rg.ODENode` dynamics in an `rg.ODESystem` with CasADi `cvodes`, a multi-node discrete control phase scheduled from declared reads, and logging of vector-valued electrical state.
+
+## Where it comes from
+
+- S. Heid, D. Weber, H. Bode, E. Hüllermeier, O. Wallscheid, "OMG: A Scalable and Flexible Simulation and Testing Environment Toolbox for Intelligent Microgrid Control", *Journal of Open Source Software*, 2020. [DOI 10.21105/joss.02435](https://doi.org/10.21105/joss.02435) - the OpenModelica Microgrid Gym toolbox whose example this one follows in layout and control split.
+- OpenModelica Microgrid Gym, "Two Inverter Static Droop Control". [example page](https://upb-lea.github.io/openmodelica-microgrid-gym/parts/user_guide/examples/two_inverter_static_droop_control.html) - the two-inverter network schematic (master `lc1` filter, slave `lcl1` filter, shared load) and the split into a voltage-forming master with direct droop and a current-injecting slave with inverse droop.
+- Written for this example: the Regelum ODE equations, the PI, PLL and inverse-droop gains, the time steps, and the \(R \to 2R \to R\) resistance scenario. This is not a line-by-line port of the OpenModelica model.
+
+## Structure
+
+![Phase graph of the two-inverter microgrid](../assets/examples/two_inverter_static_droop/two_inverter_static_droop_graph.svg#only-light)
+![Phase graph of the two-inverter microgrid](../assets/examples/two_inverter_static_droop/two_inverter_static_droop_graph-dark.svg#only-dark)
+
+One tick updates the discrete controllers, converts modulation to inverter voltages, samples the load resistance, integrates the electrical ODEs, and logs. All transitions are unconditional `Goto` transitions; in schedule order:
+
+| Phase | Nodes | What happens |
+| --- | --- | --- |
+| `control` | `MasterDroop`, `MasterLc1VPI`, `MasterLc1IPI`, `SlavePLL`, `SlaveInverseDroop`, `SlaveLcl1IPI` | Computes the master and slave modulation from the measured capacitor voltages and currents. |
+| `inverters` | `Inverter1`, `Inverter2` | Turns each inverter's modulation into three-phase voltage \(v_{abc} = m_{abc} V_{\mathrm{dc}}/2\). |
+| `scenario` | `ResistanceScenario` | Publishes the load resistance of the tick: \(R\), then \(2R\), then \(R\). |
+| `electrical` | `ODESystem(Lc1, Lcl1, Lc2, Rl1)` | Integrates the coupled LC/LCL/load differential equations with CasADi `cvodes`. |
+| `log` | `Logger` | Records time, LCL1 capacitor voltages, load resistance and droop frequency. |
+
+The compiler reports `compile_ok = True, verified = True`; the control phase schedule is resolved from the reads of its six nodes, and the phase graph is acyclic so every tick terminates.
+
+## Steps
+
+### 1. Inverters and LCL filters
+
+Each inverter is a gain on its modulation: `Inverter1` receives the master modulation and `Inverter2` the slave modulation, both with \(V_{\mathrm{dc}} = 1000\) V:
+
+\[
+v_{abc} = m_{abc}\,\frac{V_{\mathrm{dc}}}{2}.
+\]
+
+The master filter `Lc1` has inductance \(L = 10^{-3}\) H and capacitance \(C = 10^{-5}\) F and stores \(v_{abc}\) and \(i_{abc}\):
+
+\[
+\dot v_{abc} = \frac{i_{abc} + i_{bus} - i_{c2}}{C},
+\qquad
+\dot i_{abc} = \frac{v_{\mathrm{inv},abc} - v_{abc}}{L}.
+\]
+
+The slave branch `Lcl1` is an LCL filter with the same \(L\) and \(C\); its capacitor voltage \(v_{abc}\) is the signal the PLL and inverse droop read:
+
+\[
+\dot v_{abc} = \frac{i_{\mathrm{inv}} - i_{bus}}{C}, \quad
+\dot i_{\mathrm{inv},abc} = \frac{v_{\mathrm{inv},abc} - v_{abc}}{L}, \quad
+\dot i_{\mathrm{bus},abc} = \frac{v_{abc} - v_{\mathrm{bus},abc}}{L}.
+\]
+
+### 2. Network/load
+
+`Lc2` is the load-side LC branch and `Rl1` is the load RL branch with the switched resistance \(R_t\):
+
+\[
+\dot v_{abc} = \frac{i_{abc} - i_{RL,abc}}{C}, \quad
+\dot i_{abc} = \frac{v_{\mathrm{bus},abc} - v_{abc}}{L},
+\qquad
+\dot i_{RL,abc} = \frac{v_{Lc2,abc} - R_t i_{RL,abc}}{L}.
+\]
+
+`ResistanceScenario` sets \(R_t = 20\) \(\Omega\) on the first third of the ticks, \(2R = 40\) \(\Omega\) on the second third, and \(20\) \(\Omega\) on the last third (switch ticks `steps // 3` and `2 * steps // 3`, i.e. 666 and 1333 for 2000 steps). The four ODE nodes are integrated together in one `rg.ODESystem` at `dt = 0.00005` s with `abstol = 1e-9` and `reltol = 1e-8`.
+
+### 3. Droop control
+
+The discrete nodes use \(\Delta t = 5 \cdot 10^{-5}\) s and nominal values \(f_{\mathrm{nom}} = 50\) Hz and \(V_{\mathrm{nom}} = 230\sqrt{2}\) V.
+
+`MasterDroop` measures the power at `Lc1` with the code's sign convention
+
+\[
+P = -v_{abc}^{\mathsf T} i_{abc},
+\qquad
+Q = \frac{1}{\sqrt{3}}
+\begin{bmatrix} v_b - v_c & v_c - v_a & v_a - v_b \end{bmatrix}
+i_{abc},
+\]
+
+and filters them with first-order updates (`pt1_update`):
+
+\[
+p_f \leftarrow p_f + \frac{P/40000 - p_f}{0.005}\,\Delta t,
+\qquad
+q_f \leftarrow q_f + \frac{Q/1000 - q_f}{0.002}\,\Delta t,
+\]
+
+\[
+f^\star = f_{\mathrm{nom}} + p_f,
+\qquad
+V^\star = V_{\mathrm{nom}} + q_f.
+\]
+
+It also advances the AC phase by \(f^\star \Delta t\), wrapped to one turn and converted to radians.
+
+`MasterLc1VPI` transforms the measured \(v_{abc}\) to the \(dq0\) frame at that phase, tracks the setpoint \((V^\star, 0, 0)\) with a PI loop (\(k_p = 0.025\), \(k_i = 60\)) whose output is the current reference \(i^\star_{dq0}\), clipped to \(\pm 30\) A. `MasterLc1IPI` transforms the measured `Lc1` current to \(dq0\), tracks \(i^\star_{dq0}\) with a PI loop (\(k_p = 0.012\), \(k_i = 90\)), clips the modulation to \([-1, 1]\), and transforms it back to \(abc\). The shared `pi_update` step with error \(e\), setpoint minus measured, is
+
+\[
+z \leftarrow z + (k_i e + w)\Delta t, \quad
+u = \operatorname{clip}(k_p e + z + u_{ff}, u_{\min}, u_{\max}), \quad
+w \leftarrow (k_p e + z + u_{ff} - u).
+\]
+
+`SlavePLL` normalizes the `Lcl1` capacitor voltage, converts it to \(\alpha\beta\), computes the phase error \(d\phi = v_\beta \cos\theta - v_\alpha \sin\theta\), and updates its frequency estimate with \(f = 10\,d\phi + z + f_{\mathrm{nom}}\), \(z \leftarrow z + 200\,d\phi\,\Delta t\). `SlaveInverseDroop` returns a zero current reference while the RMS voltage is at most 150 V; otherwise it filters \(f - f_{\mathrm{nom}}\) (`tau = 0.04`, gain 1) and \(V_{\mathrm{rms}} - V_{\mathrm{nom}}\) (`tau = 0.01`, gain 1), maps them to active and reactive current references with gains \(40000\) and \(50\), divides by \(V_{\mathrm{rms}}\), clips to \(\pm 30\) A, and emits \(i^\star_{dq0} = (-i_d, i_q, 0)\). `SlaveLcl1IPI` tracks that reference on the `Lcl1` inverter current with a PI loop (\(k_p = 0.005\), \(k_i = 200\)) and produces the slave modulation.
+
+### 4. Logging
+
+`Logger` appends one `Sample` per tick in the `log` phase: time from `Clock.time`, the three `Lcl1` capacitor voltages, the active load resistance, and the master droop frequency.
+
+## Result
+
+What was run: the default 2000-tick run:
 
 ```bash
-uv run python examples/two_inverter_static_droop/two_inverter_static_droop.py
+uv run python -m examples.two_inverter_static_droop.two_inverter_static_droop
 ```
 
-## Control Idea
+![Two-inverter static droop run](../assets/examples/two_inverter_static_droop/two_inverter_static_droop.svg#only-light)
+![Two-inverter static droop run](../assets/examples/two_inverter_static_droop/two_inverter_static_droop-dark.svg#only-dark)
 
-The two-inverter network has to keep the AC bus in a useful operating region while both
-inverters share the load.
+Printed output:
 
-The master inverter uses direct droop control. It measures instantaneous active
-and reactive power at the bus:
-
-\[
-P = v_{abc}^{\mathsf{T}} i_{abc},
-\qquad
-Q \approx -\frac{1}{\sqrt{3}}
-\begin{bmatrix}
-v_b - v_c & v_c - v_a & v_a - v_b
-\end{bmatrix}
-i_{abc}.
-\]
-
-Then it shifts its frequency and voltage setpoint through filtered droop laws:
-
-\[
-f^\star = f_\mathrm{nom} + D_P(P),
-\qquad
-V^\star = V_\mathrm{nom} + D_Q(Q).
-\]
-
-Those setpoints go through \(v\)- and \(i\)-PI loops, and the result is a
-three-phase modulation signal for the master inverter.
-
-The slave inverter does the opposite direction. It runs a PLL on its local
-capacitor voltage, estimates the local frequency, and uses inverse droop:
-
-\[
-i_d^\star \sim D_P^{-1}(f - f_\mathrm{nom}),
-\qquad
-i_q^\star \sim D_Q^{-1}(V - V_\mathrm{nom}).
-\]
-
-So the master forms the AC bus and the slave reacts to the AC bus. That is the
-important control split: one inverter creates the voltage reference; the other
-injects \(i_{abc}\) to help supply the load.
-
-## ODE Regelum Model
-
-The example keeps the same conceptual network but writes the electrical plant as
-`rg.ODENode` equations wrapped into one `rg.ODESystem`. The controller is also
-split into regular `rg.Node` blocks: droop, PI loops, PLL, inverse droop, and
-\(i\)-control all keep their memory in `NodeState`.
-
-First, the standalone script imports NumPy for the three-phase vectors and the
-framework as `rg`:
-
-```python
-import numpy as np
-import regelum as rg
+```text
+compile_ok = True, verified = True
+phase schedules: control=('MasterDroop', 'MasterLc1VPI', 'MasterLc1IPI', 'SlavePLL', 'SlaveInverseDroop', 'SlaveLcl1IPI') | inverters=('Inverter1', 'Inverter2') | scenario=('ResistanceScenario',) | electrical=('ODESystem',) | log=('Logger',)
+steps=2000
+samples=2000
+figures written: docs/assets/examples/two_inverter_static_droop/two_inverter_static_droop.svg, docs/assets/examples/two_inverter_static_droop/two_inverter_static_droop-dark.svg, docs/assets/examples/two_inverter_static_droop/two_inverter_static_droop_graph.svg, docs/assets/examples/two_inverter_static_droop/two_inverter_static_droop_graph-dark.svg, docs/assets/examples/two_inverter_static_droop/two_inverter_static_droop.gif, docs/assets/examples/two_inverter_static_droop/two_inverter_static_droop-dark.gif
 ```
 
-The master starts with a droop node. It reads the `lc1.i_abc` and `lc1.v_abc`
-signals from the ODE plant and publishes frequency, voltage setpoint, and AC
-phase:
+The figure shows the LCL1 capacitor voltages and the load resistance over the 2000 logged ticks: the resistance holds at 20 \(\Omega\), steps to 40 \(\Omega\) for the middle third, and returns to 20 \(\Omega\). The logged samples also show the master frequency dropping below 50 Hz while the load is at 2R.
 
-```python
-class MasterDroop(rg.Node):
-    class Inputs(rg.NodeInputs):
-        lc1_i_abc: np.ndarray = rg.src(lambda: Lc1.State.i_abc)
-        lc1_v_abc: np.ndarray = rg.src(lambda: Lc1.State.v_abc)
-
-    class State(rg.NodeState):
-        frequency_hz: float = rg.var(init=50.0)
-        voltage_setpoint_v: float = rg.var(init=230.0 * math.sqrt(2.0))
-        ac_phase_rad: float = rg.var(init=0.0)
-        ac_phase_turns: float = rg.var(init=0.0)
-        p_filter: float = rg.var(init=0.0)
-        q_filter: float = rg.var(init=0.0)
-```
-
-The \(v\)- and \(i\)-PI loops are separate nodes. Their integrators and
-anti-windup terms are explicit state variables:
-
-```python
-class MasterLc1VPI(rg.Node):
-    class Inputs(rg.NodeInputs):
-        lc1_v_abc: np.ndarray = rg.src(lambda: Lc1.State.v_abc)
-        ac_phase_rad: float = rg.src(MasterDroop.State.ac_phase_rad)
-        voltage_setpoint_v: float = rg.src(MasterDroop.State.voltage_setpoint_v)
-
-    class State(rg.NodeState):
-        i_ref_dq0: np.ndarray = rg.var(init=zero_abc)
-        integral: np.ndarray = rg.var(init=zero_abc)
-        windup: np.ndarray = rg.var(init=zero_abc)
-```
-
-The slave side is also explicit. The PLL estimates phase/frequency, inverse
-droop computes the \(dq\) \(i\)-reference, and `SlaveLcl1IPI` produces slave
-modulation:
-
-```python
-class SlavePLL(rg.Node):
-    class State(rg.NodeState):
-        cos_ac_phase: float = rg.var(init=1.0)
-        sin_ac_phase: float = rg.var(init=0.0)
-        frequency_hz: float = rg.var(init=50.0)
-        ac_phase_rad: float = rg.var(init=0.0)
-        ac_phase_turns: float = rg.var(init=0.0)
-        integral: float = rg.var(init=0.0)
-```
-
-Two small inverter nodes convert controller modulation into phase voltages:
-
-```python
-class Inverter1(rg.Node):
-    class Inputs(rg.NodeInputs):
-        modulation: np.ndarray = rg.src(MasterLc1IPI.State.modulation)
-
-    class State(rg.NodeState):
-        v_abc: np.ndarray = rg.var(init=zero_abc)
-```
-
-The physical network is the continuous part. `Lc1`, `Lcl1`, `Lc2`, and `Rl1`
-are `rg.ODENode` classes. Their states are normalized: each node stores only
-its own dynamic variables. Neighboring branches are read through `rg.src`
-declarations in `dstate(...)`.
-Thus `Lc1.State` and `Lc2.State` contain `v_abc` and `i_abc`, `Lcl1.State`
-contains `v_abc`, `inv_i_abc`, and `bus_i_abc`, and `Rl1.State` contains
-`i_abc`. Regelum traces these arrays as CasADi `MX` vectors inside
-`dstate(...)`. For example, the master LC filter is ordinary vector algebra:
-
-```python
-class Lc1(rg.ODENode):
-    class State(rg.NodeState):
-        v_abc: np.ndarray = rg.var(init=zero_abc)
-        i_abc: np.ndarray = rg.var(init=zero_abc)
-
-    def dstate(
-        self,
-        state: State,
-        inverter_v_abc: np.ndarray = rg.src(Inverter1.State.v_abc),
-        lcl1_bus_i_abc: np.ndarray = rg.src(lambda: Lcl1.State.bus_i_abc),
-        lc2_i_abc: np.ndarray = rg.src(lambda: Lc2.State.i_abc),
-    ) -> State:
-        return self.State(
-            v_abc=(state.i_abc + lcl1_bus_i_abc - lc2_i_abc)
-            / self.capacitance,
-            i_abc=(inverter_v_abc - state.v_abc) / self.inductance,
-        )
-```
-
-The LCL slave branch is also an ODE node. Its `v_abc` signal is what the plot
-records:
-
-```python
-class Lcl1(rg.ODENode):
-    class State(rg.NodeState):
-        v_abc: np.ndarray = rg.var(init=zero_abc)
-        inv_i_abc: np.ndarray = rg.var(init=zero_abc)
-        bus_i_abc: np.ndarray = rg.var(init=zero_abc)
-```
-
-`Lc2` and `Rl1` complete the load-side network. The load resistance is
-not embedded as symbolic branching inside the ODE; it is a normal discrete
-scenario node. For a 2000-step run, the first third uses `R`, the second third
-uses `2R`, and the final third returns to `R`:
-
-```python
-class ResistanceScenario(rg.Node):
-    class Inputs(rg.NodeInputs):
-        tick: int = rg.src(rg.Clock.tick)
-
-    class State(rg.NodeState):
-        resistance: float = rg.var(init=20.0)
-
-    def update(self, inputs: Inputs) -> State:
-        if inputs.tick < self.first_switch_tick:
-            resistance = self.base_resistance
-        elif inputs.tick < self.second_switch_tick:
-            resistance = 2.0 * self.base_resistance
-        else:
-            resistance = self.base_resistance
-        return self.State(resistance=resistance)
-
-
-class Rl1(rg.ODENode):
-    class Inputs(rg.NodeInputs):
-        lc2_v_abc: np.ndarray = rg.src(Lc2.State.v_abc)
-        resistance: float = rg.src(ResistanceScenario.State.resistance)
-
-    class State(rg.NodeState):
-        i_abc: np.ndarray = rg.var(init=zero_abc)
-
-    def dstate(self, inputs: Inputs, state: State) -> State:
-        return self.State(
-            i_abc=(inputs.lc2_v_abc - inputs.resistance * state.i_abc) / self.inductance,
-        )
-```
-
-## Build The System
-
-The PRS splits one simulation tick into four phases. The continuous electrical
-network is one `rg.ODESystem`, so Regelum integrates the coupled ODE nodes
-together on the base electrical step.
-
-```python
-def build_system(*, steps: int = 2000) -> rg.PhasedReactiveSystem:
-    master_droop = MasterDroop()
-    master_lc1_v_pi = MasterLc1VPI()
-    master_lc1_i_pi = MasterLc1IPI()
-    slave_pll = SlavePLL()
-    slave_inverse_droop = SlaveInverseDroop()
-    slave_lcl1_i_pi = SlaveLcl1IPI()
-    inverter1 = Inverter1()
-    inverter2 = Inverter2()
-    resistance = ResistanceScenario(
-        first_switch_tick=steps // 3,
-        second_switch_tick=2 * steps // 3,
-    )
-    lc1 = Lc1()
-    lcl1 = Lcl1()
-    lc2 = Lc2()
-    rl1 = Rl1()
-    electrical = rg.ODESystem(
-        nodes=(lc1, lcl1, lc2, rl1),
-        dt="0.00005",
-        backend="casadi",
-        method="cvodes",
-        options={"abstol": 1e-9, "reltol": 1e-8},
-    )
-    logger = Logger()
-
-    return rg.PhasedReactiveSystem(
-        phases=[
-            rg.Phase(
-                "control",
-                nodes=(
-                    master_droop,
-                    master_lc1_v_pi,
-                    master_lc1_i_pi,
-                    slave_pll,
-                    slave_inverse_droop,
-                    slave_lcl1_i_pi,
-                ),
-                transitions=(rg.Goto("inverters"),),
-                is_initial=True,
-            ),
-            rg.Phase("inverters", nodes=(inverter1, inverter2), transitions=(rg.Goto("scenario"),)),
-            rg.Phase("scenario", nodes=(resistance,), transitions=(rg.Goto("electrical"),)),
-            rg.Phase("electrical", nodes=(electrical,), transitions=(rg.Goto("log"),)),
-            rg.Phase("log", nodes=(logger,), transitions=(rg.Goto(rg.terminate),)),
-        ],
-    )
-```
-
-This order is deliberate. The control phase resolves the controller DAG from
-measurements to modulation, the inverter nodes compute phase voltages, the
-scenario node publishes the sampled load resistance, `electrical` integrates the
-continuous LC/LCL/load ODEs, and finally the logger records the LCL capacitor
-voltage plus the active resistance.
-
-## Phase Graph
-
-```mermaid
-flowchart LR
-    init([init]) --> control["control<br/>droop + PI + PLL nodes"]
-    control --> inverters["inverters<br/>Inverter1 + Inverter2"]
-    inverters --> scenario["scenario<br/>ResistanceScenario"]
-    scenario --> electrical["electrical<br/>ODESystem(dt = 0.00005, backend = casadi)"]
-    electrical --> log["log<br/>Logger"]
-    log --> done([⊥])
-
-    classDef control fill:#d9770622,stroke:#d97706,color:#111318
-    classDef inverters fill:#2f6fed22,stroke:#2f6fed,color:#111318
-    classDef scenario fill:#7c3aed22,stroke:#7c3aed,color:#111318
-    classDef electrical fill:#15803d22,stroke:#15803d,color:#111318
-    classDef log fill:#64748b22,stroke:#64748b,color:#111318
-    class control control
-    class inverters inverters
-    class scenario scenario
-    class electrical electrical
-    class log log
-```
-
-## Node Graph
-
-Node colors follow phase colors. Dashed self-state arrows show state carried
-from the previous tick.
-
-```mermaid
-flowchart LR
-    masterDroop["MasterDroop"] --> masterLc1VPI["MasterLc1VPI"]
-    masterLc1VPI --> masterLc1IPI["MasterLc1IPI"]
-    masterLc1IPI --> inv1["Inverter1"]
-
-    slavePLL["SlavePLL"] --> slaveInverseDroop["SlaveInverseDroop"]
-    slaveInverseDroop --> slaveLcl1IPI["SlaveLcl1IPI"]
-    slavePLL --> slaveLcl1IPI
-    slaveLcl1IPI --> inv2["Inverter2"]
-    scenario["ResistanceScenario"] --> rl1["Rl1<br/>ODENode"]
-
-    inv1 --> lc1["Lc1<br/>ODENode"]
-    inv2 --> lcl1["Lcl1<br/>ODENode"]
-    lcl1 --> lc1
-    lc1 --> lcl1
-    lc1 --> lc2["Lc2<br/>ODENode"]
-    lc2 --> rl1
-    rl1 --> lc2
-    lc1 --> masterDroop
-    lc1 --> masterLc1VPI
-    lc1 --> masterLc1IPI
-    lcl1 --> slavePLL
-    lcl1 --> slaveInverseDroop
-    lcl1 --> slaveLcl1IPI
-    lcl1 --> logger["Logger"]
-
-    master_droop_state(("state")) -.-> masterDroop
-    master_lc1_v_pi_state(("state")) -.-> masterLc1VPI
-    master_lc1_i_pi_state(("state")) -.-> masterLc1IPI
-    slave_pll_state(("state")) -.-> slavePLL
-    slave_inverse_state(("state")) -.-> slaveInverseDroop
-    slave_lcl1_i_pi_state(("state")) -.-> slaveLcl1IPI
-    lc1_state(("state")) -.-> lc1
-    lcl1_state(("state")) -.-> lcl1
-    lc2_state(("state")) -.-> lc2
-    rl1_state(("state")) -.-> rl1
-    logger_state(("state")) -.-> logger
-    scenario_state(("state")) -.-> scenario
-
-    classDef control fill:#d9770622,stroke:#d97706,color:#111318
-    classDef inverters fill:#2f6fed22,stroke:#2f6fed,color:#111318
-    classDef scenarioPhase fill:#7c3aed22,stroke:#7c3aed,color:#111318
-    classDef electrical fill:#15803d22,stroke:#15803d,color:#111318
-    classDef log fill:#64748b22,stroke:#64748b,color:#111318
-    classDef state fill:#94a3b822,stroke:#94a3b8,stroke-dasharray:3 3,color:#111318
-    class masterDroop,masterLc1VPI,masterLc1IPI,slavePLL,slaveInverseDroop,slaveLcl1IPI control
-    class inv1,inv2 inverters
-    class scenario scenarioPhase
-    class lc1,lcl1,lc2,rl1 electrical
-    class logger log
-    class master_droop_state,master_lc1_v_pi_state,master_lc1_i_pi_state,slave_pll_state,slave_inverse_state,slave_lcl1_i_pi_state,scenario_state,lc1_state,lcl1_state,lc2_state,rl1_state,logger_state state
-```
-
-## Phase Table
-
-| Phase | Nodes | Role |
-|---|---|---|
-| <span class="phase-label phase-label--control">control</span> | `MasterDroop`, `MasterLc1VPI`, `MasterLc1IPI`, `SlavePLL`, `SlaveInverseDroop`, `SlaveLcl1IPI` | Computes master voltage-forming and slave modulation as a DAG of stateful nodes. |
-| <span class="phase-label phase-label--branches">inverters</span> | `Inverter1`, `Inverter2` | Converts modulation into three-phase inverter voltages. |
-| scenario | `ResistanceScenario` | Publishes the sampled load resistance: `R`, then `2R`, then `R`. |
-| <span class="phase-label phase-label--bus">electrical</span> | `ODESystem(Lc1, Lcl1, Lc2, Rl1)` | Integrates the coupled electrical differential equations. |
-| <span class="phase-label phase-label--log">log</span> | `Logger` | Stores the LCL capacitor voltages and resistance for plotting. |
-
-## Node Table
-
-| Node | State | Reads |
-|---|---|---|
-| <span class="node-label phase-label--control">MasterDroop</span> | frequency, voltage setpoint, AC phase, droop filter states | `lc1.v_abc`, `lc1.i_abc` |
-| <span class="node-label phase-label--control">MasterLc1VPI</span> | `i_ref_dq0`, PI integral, windup | `lc1.v_abc` and `MasterDroop` AC phase/setpoint |
-| <span class="node-label phase-label--control">MasterLc1IPI</span> | master modulation, PI integral, windup | `lc1.i_abc` and `MasterLc1VPI.i_ref_dq0` |
-| <span class="node-label phase-label--control">SlavePLL</span> | AC phase estimate, frequency estimate, PLL integral | `lcl1.v_abc` |
-| <span class="node-label phase-label--control">SlaveInverseDroop</span> | `i_ref_dq0` and inverse-droop filter states | `SlavePLL` frequency and `lcl1.v_abc` |
-| <span class="node-label phase-label--control">SlaveLcl1IPI</span> | slave modulation, PI integral, windup | `lcl1.inv_i_abc`, `SlavePLL` AC phase, `SlaveInverseDroop.i_ref_dq0` |
-| <span class="node-label phase-label--branches">Inverter1</span> | `v_abc` | Master modulation |
-| <span class="node-label phase-label--branches">Inverter2</span> | `v_abc` | Slave modulation |
-| `ResistanceScenario` | `resistance` | `rg.Clock.tick` |
-| <span class="node-label phase-label--bus">Lc1</span> | `v_abc`, `i_abc` | `Inverter1.v_abc`, `Lcl1.bus_i_abc`, `Lc2.i_abc` |
-| <span class="node-label phase-label--bus">Lcl1</span> | `v_abc`, `inv_i_abc`, `bus_i_abc` | `Inverter2.v_abc` and `bus_v_abc` |
-| <span class="node-label phase-label--bus">Lc2</span> | `v_abc`, `i_abc` | `bus_v_abc`, `Rl1.i_abc` |
-| <span class="node-label phase-label--bus">Rl1</span> | `i_abc` | `Lc2.v_abc` and `ResistanceScenario.resistance` |
-| <span class="node-label phase-label--log">Logger</span> | `samples` | Built-in `rg.Clock.time`, `Lcl1.v_abc`, and resistance |
-
-## Simulation Result
-
-The documentation plot is generated by:
+## Run it
 
 ```bash
-uv run python examples/two_inverter_static_droop/two_inverter_static_droop.py \
-  --steps 2000
+uv run python -m examples.two_inverter_static_droop.two_inverter_static_droop
 ```
 
-The figure combines the phase graph with two stacked panels: the three-phase
-capacitor voltage of the slave LCL filter and the sampled load resistance. The
-resistance scenario occupies equal thirds of the run: nominal resistance,
-doubled resistance, and nominal resistance again.
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--steps` | `2000` | Number of ticks; the two load switches are at one third and two thirds of the ticks. |
+| `--output-dir` | `docs/assets/examples/two_inverter_static_droop` | Directory for the figure, the structure graph and the animation. |
 
-![LCL capacitor voltages and resistance](../assets/examples/two_inverter_static_droop/lcl1_voltage_and_resistance.svg#only-light)
-![LCL capacitor voltages and resistance](../assets/examples/two_inverter_static_droop/lcl1_voltage_and_resistance-dark.svg#only-dark)
+The default run regenerates `two_inverter_static_droop.svg` (light and dark), `two_inverter_static_droop_graph.svg` (light and dark), and `two_inverter_static_droop.gif` (light and dark) in the output directory.
 
-The full standalone listing below is the concrete executable example: helper
-math, controllers, Regelum node definitions, PRS construction, simulation, and
-plotting in one file.
+## Source code
 
-??? example "Standalone Python listing"
+??? example "examples/two_inverter_static_droop/two_inverter_static_droop.py"
 
     ```python
     --8<-- "examples/two_inverter_static_droop/two_inverter_static_droop.py"
