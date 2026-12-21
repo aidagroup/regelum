@@ -30,7 +30,7 @@ flowchart LR
     rearm --> done
 ```
 
-The environment is three nodes, shared by every algorithm in `examples/rl/common/environment.py`:
+The environment is four nodes, shared by every algorithm in `examples/rl/common/environment.py`:
 
 | Node | Phases | What it does | State |
 | --- | --- | --- | --- |

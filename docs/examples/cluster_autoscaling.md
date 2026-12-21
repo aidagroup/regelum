@@ -75,6 +75,7 @@ The fraction \(f_t\) is the state written by `OverloadController` in the previou
 \qquad
 q_{i,t} = q_{i,t-1} + b_{i,t} - \operatorname{served}_{i,t} - d_{i,t},
 \]
+
 where \(d_{i,t}\) is the number of requests dropped at worker \(i\).
 
 ### 3. Autoscaler and overload control

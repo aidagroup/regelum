@@ -49,6 +49,7 @@ The master filter `Lc1` has inductance \(L = 10^{-3}\) H and capacitance \(C = 1
 \qquad
 \dot i_{abc} = \frac{v_{\mathrm{inv},abc} - v_{abc}}{L},
 \]
+
 where \(i_{bus}\) is the `Lcl1` bus current and \(i_{c2}\) is the `Lc2` inductor current.
 
 The slave branch `Lcl1` is an LCL filter with the same \(L\) and \(C\); its capacitor voltage \(v_{abc}\) is the signal the PLL and inverse droop read:

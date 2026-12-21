@@ -11,7 +11,8 @@ One tick is one observation window of one second. Each access point produces flo
 
 ## Where it comes from
 
-- Written for this example: the synthetic per-access-point traffic model, the normalised feature vector, the MLP detector, the LSTM correlator, the hold-timer mitigation rule, and the scripted attack and flash-crowd scenario. The traffic is synthetic, not a captured dataset; no packet-level simulator or external system is used.
+- I. Sharma, S. Agarwal, S. S. Jha, S. Chakravarty, "A Machine Learning Framework for DDoS Attack Detection in SDN-Enabled Mobile Wireless Networks", IEEE Access 14:65064-65089, 2026. [DOI 10.1109/ACCESS.2026.3688190](https://doi.org/10.1109/ACCESS.2026.3688190) - the two-level pipeline: flow statistics of every access point collected per window, a per-access-point MLP classifier, an LSTM that correlates the access points at the controller, and rate limiting as the mitigation action. The detection performance reported there is not reproduced here.
+- Written for this example: the synthetic per-access-point traffic model, the feature normalisation, the sizes and training of the MLP and LSTM, the hold-timer mitigation rule, and the scripted attack and flash-crowd scenario. The traffic is synthetic, not a captured dataset; no packet-level simulator or external system is used.
 - The training and evaluation helpers live in `examples/ddos_detection/traffic.py`; the node classes and phase graph live in `examples/ddos_detection/ddos_detection.py`.
 
 ## Structure
