@@ -75,18 +75,23 @@ class TD3Config:
     learning_rate: float = 3e-4
     """Learning rate of Adam used for actor and critic."""
     buffer_size: int = 1_000_000
+    """Capacity of the replay buffer."""
     gamma: float = 0.99
     """Discount factor."""
     tau: float = 0.005
+    """Polyak averaging coefficient of the target networks."""
     batch_size: int = 256
     """Minibatch size."""
     policy_noise: float = 0.2
+    """Scale of the Gaussian noise added to the target action."""
     exploration_noise: float = 0.1
     """Scale of the Gaussian exploration noise."""
     learning_starts: int = 25_000
+    """Number of warm-up transitions before updates start."""
     policy_frequency: int = 2
     """Critic updates per actor update."""
     noise_clip: float = 0.5
+    """Clipping bound of the target-action noise."""
     log_every: int = 1_000
     """Ticks between training-log samples."""
 

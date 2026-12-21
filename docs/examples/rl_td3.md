@@ -14,12 +14,12 @@ We train a deterministic actor on the pendulum swing-up benchmark and show the p
 - S. Fujimoto, H. van Hoof, D. Meger, "Addressing Function Approximation Error in Actor-Critic Methods", ICML 2018. [arXiv:1802.09477](https://arxiv.org/abs/1802.09477) - the TD3 algorithm: clipped double-Q target, target-policy smoothing, delayed policy update and target networks.
 - S. Huang, R. F. J. Dossa, C. Ye, J. Braga, D. Chakraborty, K. Mehta, J. G. M. Araújo, "CleanRL: High-quality Single-file Implementations of Deep Reinforcement Learning Algorithms", Journal of Machine Learning Research 23(274):1-18, 2022. [JMLR](https://jmlr.org/papers/v23/21-1342.html) - the networks, hyperparameters and update rules, after [td3_continuous_action.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/td3_continuous_action.py) and, for the JAX module, [td3_continuous_action_jax.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/td3_continuous_action_jax.py).
 - A. Raffin, A. Hill, A. Gleave, A. Kanervisto, M. Ernestus, N. Dormann, "Stable-Baselines3: Reliable Reinforcement Learning Implementations", Journal of Machine Learning Research 22(268):1-8, 2021. [JMLR](https://jmlr.org/papers/v22/20-1364.html) - the convention for bootstrapping through the time limit: the buffer stores `terminated`, not `truncated`.
-- A. Bolychev, G. Malaniya, P. Osinenko, "Critic Monotone Envelope for Assisting Reinforcement Learning Agents", SSRN Electronic Journal, 2026. [DOI](https://doi.org/10.2139/ssrn.6899837) - the benchmark `pendulum_goal` and its `Pendulum` dynamics, cost, initial-state distribution, goal set and time limit, from `calf_envelope/envs/systems.py` and `goal_tasks.py` of [aidagroup/calf-envelope](https://github.com/aidagroup/calf-envelope).
+- A. Bolychev, G. Malaniya, P. Osinenko, "Critic Monotone Envelope for Assisting Reinforcement Learning Agents", SSRN Electronic Journal, 2026. [DOI](https://doi.org/10.2139/ssrn.6899837) - the benchmark `pendulum_goal` and its `Pendulum` dynamics, cost, initial-state distribution, goal set and time limit, from `code/calf_envelope/envs/systems.py` and `goal_tasks.py` of [aidagroup/calf-envelope](https://github.com/aidagroup/calf-envelope).
 - The phased-reactive model, the exploration controller, the training loop, the evaluation and the figures are written for this example.
 
 ## Structure
 
-One tick advances the plant by one control period, judges the transition, stores it in the replay buffer and calls the critic; after the buffer is warm every critic step is followed by a delayed actor step every second update. The graph below is drawn from the compiled system (`examples/rl/td3.py`, with the same phase names in `td3_jax.py`):
+One tick advances the plant by one control period, judges the transition, stores it in the replay buffer and calls the critic; after the buffer is warm every critic step is followed by a delayed actor step every second update. The graph below is drawn from the compiled system (`examples/rl/td3.py`, with the same phase names in `td3_jax.py`). All 20 compile checks are verified.
 
 ![Phase graph of TD3](../assets/examples/rl_td3/rl_td3_graph.svg#only-light)
 ![Phase graph of TD3](../assets/examples/rl_td3/rl_td3_graph-dark.svg#only-dark)
@@ -109,7 +109,7 @@ The key settings of `TD3Config` (CleanRL names) and of the full run are:
 
 | Setting | CleanRL default | Full run |
 | --- | ---: | ---: |
-| `total_steps` | — | 100 000 |
+| `total_timesteps` / `total_steps` | 1 000 000 | 100 000 |
 | `learning_rate` | \(3 \times 10^{-4}\) | \(3 \times 10^{-4}\) |
 | `buffer_size` | 1 000 000 | 1 000 000 |
 | `gamma` | 0.99 | 0.99 |
@@ -128,7 +128,7 @@ The key settings of `TD3Config` (CleanRL names) and of the full run are:
 
 ## Result
 
-Full run of the PyTorch implementation on the pendulum benchmark (seed 1, 100 000 ticks, 5 000 warm-up ticks), from the command
+What was run: one full run of the PyTorch implementation on the pendulum benchmark (seed 1, 100 000 ticks, 5 000 warm-up ticks):
 
 ```bash
 uv run --group torch python -m examples.rl.td3 --benchmark pendulum --total-steps 100000 --learning-starts 5000 --seed 1 \
@@ -153,7 +153,7 @@ rollout return   = -375.98
 rollout success  = False
 ```
 
-The pendulum has a weak motor and has to be swung up by pumping energy. The first episodes, with uniform random actions, end at the time limit with a return near \(-4900\). The updates start at tick 5 000. In 100 000 ticks the mean return of the last ten episodes rises from \(-4877.04\) to \(-396.58\), and four of the last ten episodes end in the goal set; the greedy rollout runs to the time limit (1002 steps) with return \(-375.98\). The figure at the top of the page is the rollout of this run.
+The pendulum has a weak motor and has to be swung up by pumping energy. The first five episodes, with uniform random actions, run to the time limit of 1002 steps with returns between \(-4143\) and \(-4949\). The updates start at tick 5 000. In 100 000 ticks the mean episode return rises from \(-4877.04\) over the first ten episodes to \(-396.58\) over the last ten, and four of the last ten episodes end in the goal set. The greedy rollout of this run does not reach the goal set: it runs to the time limit with return \(-375.98\). The figure at the top of the page is this rollout.
 
 The JAX implementation keeps the same phases, guards and node names and the same hyperparameters; its networks, jitted critic and actor steps are in `examples/rl/common/networks_jax.py`.
 
@@ -180,7 +180,7 @@ rollout return   = -330.17
 rollout success  = True
 ```
 
-The mean return of the last ten episodes rises from \(-6587.15\) to \(-313.31\), and five of the last ten episodes end in the goal set; the greedy rollout ends with success in 129 steps. The run takes 627 s on the same CPU, 160 ticks per second. The two implementations use different random streams, so the curves agree in shape and differ in detail. The figure above is the record of this JAX run; the table on the [benchmarks page](rl_benchmarks.md) lists the rows of the three algorithms.
+The mean episode return rises from \(-6587.15\) over the first ten episodes to \(-313.31\) over the last ten, and five of the last ten episodes end in the goal set; the greedy rollout reaches the goal set in 129 steps. The two implementations use different random streams, so the curves agree in shape and differ in detail. Both wall times were measured while all runs of the report shared one CPU, so they are not a speed comparison of the two implementations. The figure above is the record of this JAX run; the table on the [benchmarks page](rl_benchmarks.md) lists the rows of the three algorithms.
 
 ## Run it
 

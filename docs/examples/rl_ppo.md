@@ -16,12 +16,12 @@ We train PPO on the omnibot navigation benchmark and show the phase graph, the l
 - S. Huang, R. F. J. Dossa, C. Ye, J. Braga, D. Chakraborty, K. Mehta, J. G. M. Araújo, "CleanRL: High-quality Single-file Implementations of Deep Reinforcement Learning Algorithms", Journal of Machine Learning Research 23(274):1-18, 2022. [JMLR](https://jmlr.org/papers/v23/21-1342.html) - the networks, hyperparameters, update rules and learning-rate annealing, after [ppo_continuous_action.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/ppo_continuous_action.py).
 - A. Raffin, A. Hill, A. Gleave, A. Kanervisto, M. Ernestus, N. Dormann, "Stable-Baselines3: Reliable Reinforcement Learning Implementations", Journal of Machine Learning Research 22(268):1-8, 2021. [JMLR](https://jmlr.org/papers/v22/20-1364.html) - the convention for the normalised action box \([-1, 1]\) mapped to the actuator bounds and for the treatment of the time limit.
 - M. Towers et al., "Gymnasium: A Standard Interface for Reinforcement Learning Environments", arXiv:2407.17032, 2024. [arXiv](https://arxiv.org/abs/2407.17032) - the running mean and variance update of the observation and reward normalisation wrappers, implemented as `RunningMeanStd` in `examples/rl/common/training.py`.
-- A. Bolychev, G. Malaniya, P. Osinenko, "Critic Monotone Envelope for Assisting Reinforcement Learning Agents", SSRN Electronic Journal, 2026. [DOI](https://doi.org/10.2139/ssrn.6899837) - the benchmark `omnibot_goal` and its `Omnibot` dynamics, cost, initial-state distribution, goal and failure sets and time limit, from `calf_envelope/envs/systems.py` and `goal_tasks.py` of [aidagroup/calf-envelope](https://github.com/aidagroup/calf-envelope).
+- A. Bolychev, G. Malaniya, P. Osinenko, "Critic Monotone Envelope for Assisting Reinforcement Learning Agents", SSRN Electronic Journal, 2026. [DOI](https://doi.org/10.2139/ssrn.6899837) - the benchmark `omnibot_goal` and its `Omnibot` dynamics, cost, initial-state distribution, goal and failure sets and time limit, from `code/calf_envelope/envs/systems.py` and `goal_tasks.py` of [aidagroup/calf-envelope](https://github.com/aidagroup/calf-envelope).
 - The phased-reactive model, the normalizer nodes, the rollout storage, the evaluation and the figures are written for this example.
 
 ## Structure
 
-Most ticks take the short route `observe, act, step, judge, collect, log`; the tick that follows a full rollout takes the branch through `advantage` and the `update_epochs` epoch phases before it acts again. The graph below is drawn from the compiled system; the ten epoch phases are collapsed into one stacked box:
+Most ticks take the short route `observe, act, step, judge, collect, log`; the tick that follows a full rollout takes the branch through `advantage` and the `update_epochs` epoch phases before it acts again. The graph below is drawn from the compiled system; the ten epoch phases are collapsed into one stacked box. All 40 compile checks are verified.
 
 ![Phase graph of PPO](../assets/examples/rl_ppo/rl_ppo_graph.svg#only-light)
 ![Phase graph of PPO](../assets/examples/rl_ppo/rl_ppo_graph-dark.svg#only-dark)
@@ -132,7 +132,7 @@ The key settings of `PPOConfig` (CleanRL names) and of the full run are:
 
 ## Result
 
-Full run on the omnibot benchmark (seed 1, 300 000 ticks), from the command
+What was run: one full run on the omnibot benchmark (seed 1, 300 000 ticks):
 
 ```bash
 uv run --group torch python -m examples.rl.ppo --benchmark omnibot --total-steps 300000 --seed 1 \
@@ -157,7 +157,7 @@ rollout return   = -6.13
 rollout success  = True
 ```
 
-In 300 000 ticks the mean return of the last ten episodes rises from \(-2542.44\) to \(-16.20\), and all of the last ten episodes end in the goal set; the greedy rollout ends in the goal disc in 46 steps with return \(-6.13\). The episodes get shorter as the policy improves: the run holds 1360 episodes, and the last 100 000 ticks hold most of them. The default smoke run performs one rollout update in 4 096 ticks and is not meant to be compared with this full run.
+In 300 000 ticks the mean episode return rises from \(-2542.44\) over the first ten episodes to \(-16.20\) over the last ten, and all of the last ten episodes end in the goal set; the greedy rollout reaches the goal disc in 46 steps with return \(-6.13\). The episodes get shorter as the policy improves: the run holds 1360 episodes, and the last 100 000 ticks hold most of them. The default smoke run performs one rollout update in 4 096 ticks and is not meant to be compared with this full run.
 
 ## Run it
 

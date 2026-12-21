@@ -13,14 +13,14 @@ We train TD3, SAC and PPO on the seven goal-reaching control problems of the Cri
 
 - S. Huang, R. F. J. Dossa, C. Ye, J. Braga, D. Chakraborty, K. Mehta, J. G. M. Araújo, "CleanRL: High-quality Single-file Implementations of Deep Reinforcement Learning Algorithms", Journal of Machine Learning Research 23(274):1-18, 2022. [JMLR](https://jmlr.org/papers/v23/21-1342.html) - the single-file implementations whose networks, hyperparameters and update rules are followed; exact files [td3_continuous_action.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/td3_continuous_action.py), [td3_continuous_action_jax.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/td3_continuous_action_jax.py), [sac_continuous_action.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/sac_continuous_action.py) and [ppo_continuous_action.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/ppo_continuous_action.py).
 - A. Raffin, A. Hill, A. Gleave, A. Kanervisto, M. Ernestus, N. Dormann, "Stable-Baselines3: Reliable Reinforcement Learning Implementations", Journal of Machine Learning Research 22(268):1-8, 2021. [JMLR](https://jmlr.org/papers/v22/20-1364.html) - the convention for the normalised action box and entropy target (SAC) and for bootstrapping through the time limit: the replay buffer stores `terminated`, not `truncated`.
-- A. Bolychev, G. Malaniya, P. Osinenko, "Critic Monotone Envelope for Assisting Reinforcement Learning Agents", SSRN Electronic Journal, 2026. [DOI](https://doi.org/10.2139/ssrn.6899837) - the seven benchmark tasks, their dynamics, costs, initial states, goal and failure sets and time limits. The implementation is in [aidagroup/calf-envelope](https://github.com/aidagroup/calf-envelope) under `calf_envelope/envs/`; the nominal policies of that package are not part of these examples.
+- A. Bolychev, G. Malaniya, P. Osinenko, "Critic Monotone Envelope for Assisting Reinforcement Learning Agents", SSRN Electronic Journal, 2026. [DOI](https://doi.org/10.2139/ssrn.6899837) - the seven benchmark tasks, their dynamics, costs, initial states, goal and failure sets and time limits. The implementation is in [aidagroup/calf-envelope](https://github.com/aidagroup/calf-envelope) under `code/calf_envelope/envs/`; the nominal policies of that package are not part of these examples.
 - G. Malaniya, A. Bolychev, P. Osinenko, "A Universal Policy Wrapper With Guarantees", IEEE Access, 2026. [DOI](https://doi.org/10.1109/ACCESS.2026.3747895) - the cart-pole swing-up, contaminated-zone AUV and treasure-collecting robot formulations (Appendix E.2-E.4), from which the corresponding `calf_envelope` modules are transcribed.
 - M. Towers et al., "Gymnasium: A Standard Interface for Reinforcement Learning Environments", arXiv:2407.17032, 2024. [arXiv](https://arxiv.org/abs/2407.17032) - the form of the pendulum observation and reward, and the running mean and variance update of Gymnasium's observation and reward normalisation wrappers used by PPO.
 - The phased-reactive formulation, the nodes `Plant`, `Task`, `Episode`, `EpisodeLog`, `ReplayBuffer` and `BatchSampler`, the learner nodes and their wiring are written for this example; no hardware results are reported.
 
 ## Structure
 
-A training system runs the pattern of the graph below once per tick: `step` integrates the plant, `judge` evaluates the task and updates the episode counters, the algorithm's own phases store transitions and update the learners, and `log` closes the tick.
+Every tick of a training system is one environment step: `step` integrates the plant, `judge` evaluates the task and updates the episode counters, the phases of the algorithm store the transition and update the learners, and `log` records the tick. After `log` comes the part that all algorithms share, the episode boundary:
 
 ```mermaid
 flowchart LR
@@ -30,7 +30,7 @@ flowchart LR
     rearm --> done
 ```
 
-The environment is four nodes, shared by every algorithm in `examples/rl/common/environment.py`:
+The environment is three nodes, `Plant`, `Task` and `Episode`, and the `EpisodeLog` that records finished episodes. Every algorithm takes them from `examples/rl/common/environment.py`:
 
 | Node | Phases | What it does | State |
 | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ The environment is four nodes, shared by every algorithm in `examples/rl/common/
 | `Episode` | `judge`, `rearm` | Step counter, return, time limit, and the flag `done` | `index`, `step`, `episode_return`, `truncated`, `done` |
 | `EpisodeLog` | `reset` | One record per finished episode | `episodes` |
 
-The episode boundary is the guarded branch `Episode.done -> reset -> rearm` returned by `episode_boundary`:
+`episode_boundary` returns the two guards of the graph above:
 
 | Guard | Condition | Next phase |
 | --- | --- | --- |

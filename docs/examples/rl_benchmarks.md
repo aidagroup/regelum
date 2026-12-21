@@ -11,10 +11,10 @@ The figure above shows, for each benchmark, the greedy rollout of the trained po
 
 ## Where it comes from
 
-- A. Bolychev, G. Malaniya, P. Osinenko, "Critic Monotone Envelope for Assisting Reinforcement Learning Agents", SSRN Electronic Journal, 2026. [DOI](https://doi.org/10.2139/ssrn.6899837) - all seven environments: their dynamics, costs and rewards, observation maps, initial-state distributions, goal and failure sets and time limits, ported from `calf_envelope/envs/` of [aidagroup/calf-envelope](https://github.com/aidagroup/calf-envelope) (`systems.py`, `goal_tasks.py`, `cartpole.py`, `cartpole_goal.py`, `auv.py`, `auv_goal.py`, `robot_nav.py`, `tasks.py`). The nominal policies and fallback regions of that package are not part of these benchmark dataclasses.
-- G. Malaniya, A. Bolychev, P. Osinenko, "A Universal Policy Wrapper With Guarantees", IEEE Access, 2026. [DOI](https://doi.org/10.1109/ACCESS.2026.3747895) - the cart-pole swing-up, contaminated-zone AUV and treasure-collecting robot formulations (Appendix E.2-E.4 of the preprint and the `calf-wrapper` files from which `calf_envelope/envs/cartpole.py`, `auv.py` and `robot_nav.py` are transcribed: dynamics, rewards, initial distributions, goals and time limits).
+- A. Bolychev, G. Malaniya, P. Osinenko, "Critic Monotone Envelope for Assisting Reinforcement Learning Agents", SSRN Electronic Journal, 2026. [DOI](https://doi.org/10.2139/ssrn.6899837) - all seven environments: their dynamics, costs and rewards, observation maps, initial-state distributions, goal and failure sets and time limits, ported from `code/calf_envelope/envs/` of [aidagroup/calf-envelope](https://github.com/aidagroup/calf-envelope) (`systems.py`, `goal_tasks.py`, `cartpole.py`, `cartpole_goal.py`, `auv.py`, `auv_goal.py`, `robot_nav.py`, `tasks.py`). The nominal policies and fallback regions of that package are not part of these benchmark dataclasses.
+- G. Malaniya, A. Bolychev, P. Osinenko, "A Universal Policy Wrapper With Guarantees", IEEE Access, 2026. [DOI](https://doi.org/10.1109/ACCESS.2026.3747895) - the cart-pole swing-up, contaminated-zone AUV and treasure-collecting robot formulations (Appendix E.2-E.4 of the preprint and the `calf-wrapper` files from which `code/calf_envelope/envs/cartpole.py`, `auv.py` and `robot_nav.py` are transcribed: dynamics, rewards, initial distributions, goals and time limits).
 - M. Towers et al., "Gymnasium: A Standard Interface for Reinforcement Learning Environments", arXiv:2407.17032, 2024. [arXiv](https://arxiv.org/abs/2407.17032) - the pendulum observation and reward form and the running normalisation statistics reused by PPO (see the [PPO page](rl_ppo.md)).
-- The numpy ports, the `Benchmark` protocol and the report are written for this example. The CALF agent paper (CDC 2024) was checked and is not a source of these seven benchmark configurations: it is a mobile-robot stabilization study and does not define them.
+- The numpy ports, the `Benchmark` protocol and the report are written for this example.
 
 ## Structure
 
@@ -74,6 +74,8 @@ The report writes `rl_benchmarks/results.md`, `rl_benchmarks/rl_benchmarks.svg` 
 
 ## Result
 
+What was run: 21 full runs, one per algorithm and benchmark, each with seed 1: 100 000 ticks for TD3 and SAC, 300 000 ticks for PPO. The report below is rebuilt from their logs in `docs/assets/examples/rl_benchmarks/runs/`.
+
 ![Learning curves of TD3, SAC and PPO on the seven benchmarks](../assets/examples/rl_benchmarks/rl_benchmarks.svg#only-light)
 ![Learning curves of TD3, SAC and PPO on the seven benchmarks](../assets/examples/rl_benchmarks/rl_benchmarks-dark.svg#only-dark)
 
@@ -81,7 +83,7 @@ Each panel shows the mean return of the last ten episodes against thousand ticks
 
 --8<-- "docs/assets/examples/rl_benchmarks/results.md"
 
-The runs are single seeds with the default hyperparameters of the reference implementations; they are short checks that every training system learns on every plant. The refactored systems reproduce the episode returns and success flags of the earlier runs exactly; the wall times in the table are larger because all runs were repeated in parallel on a shared CPU.
+The runs are single seeds with the hyperparameters of the reference implementations, except the budget and the 5 000 warm-up ticks of TD3 (CleanRL: 25 000); they are short checks of the training systems on every plant, not a comparison of the algorithms. All runs shared one CPU, so the wall times in the table include that load.
 
 - **Two tanks.** All three algorithms bring both levels to the set point in every one of the last ten episodes.
 - **Cart-pole.** TD3 and SAC swing the pole up and hold it in all of the last ten episodes; PPO raises its return from \(-16451.8\) to \(-5518.5\) in 300 000 ticks.
@@ -91,7 +93,7 @@ The runs are single seeds with the default hyperparameters of the reference impl
 - **Three-wheeled robot.** SAC reaches the exit in six of the last ten episodes.
 - **Underwater vehicle.** The return of TD3 rises from \(-7645.7\) to \(-4414.0\) and that of SAC from \(-6735.4\) to \(-3531.7\) in 100 000 ticks.
 
-The on-policy system runs about 900 ticks per second, because most ticks carry no update; TD3 runs about 100 and SAC about 70 ticks per second with one critic step per tick. The gallery GIF shows, for every benchmark, the greedy rollout of the algorithm with the best last-10 success (ties broken by the last-10 mean return): SAC on the pendulum, cart-pole, three-wheeled robot and underwater vehicle, PPO on the two tanks, omnibot and lunar lander.
+In these runs the on-policy system makes about 900 ticks per second, because most ticks carry no update; TD3 makes about 100 and SAC about 70 ticks per second with one critic step per tick. The gallery GIF shows, for every benchmark, the greedy rollout of the algorithm with the best last-10 success (ties broken by the last-10 mean return): SAC on the pendulum, cart-pole, three-wheeled robot and underwater vehicle, PPO on the two tanks, omnibot and lunar lander.
 
 ## Run it
 

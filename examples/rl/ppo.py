@@ -59,24 +59,31 @@ class PPOConfig:
     total_timesteps: Annotated[int, tyro.conf.Suppress] = 1_000_000
     """Total environment steps; set from Options.total_steps."""
     learning_rate: float = 3e-4
+    """Learning rate of Adam used for actor and critic."""
     num_steps: int = 2048
     """Steps collected per rollout."""
     anneal_lr: bool = True
+    """Decay the learning rate linearly to zero over the run."""
     gamma: float = 0.99
     """Discount factor."""
     gae_lambda: float = 0.95
+    """Lambda of generalized advantage estimation."""
     num_minibatches: int = 32
     """Minibatches per optimization epoch."""
     update_epochs: int = 10
+    """Optimization epochs per rollout."""
     norm_adv: bool = True
     """Normalize advantages per minibatch."""
     clip_coef: float = 0.2
+    """Clipping range of the probability ratio."""
     clip_vloss: bool = True
     """Clip the value loss."""
     ent_coef: float = 0.0
+    """Entropy-bonus coefficient."""
     vf_coef: float = 0.5
     """Value-loss coefficient."""
     max_grad_norm: float = 0.5
+    """Gradient-norm clipping bound."""
     target_kl: float | None = None
     """Optional approximate-KL threshold for early exit."""
 

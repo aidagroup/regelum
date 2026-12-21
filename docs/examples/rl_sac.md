@@ -15,12 +15,12 @@ We train SAC on the pendulum swing-up benchmark and show the phase graph, the le
 - T. Haarnoja, A. Zhou, K. Hartikainen, G. Tucker, S. Ha, J. Tan, V. Kumar, H. Zhu, A. Gupta, P. Abbeel, S. Levine, "Soft Actor-Critic Algorithms and Applications", arXiv:1812.05905, 2018. [arXiv](https://arxiv.org/abs/1812.05905) - the automatic tuning of the temperature \(\alpha\) toward the target entropy.
 - S. Huang, R. F. J. Dossa, C. Ye, J. Braga, D. Chakraborty, K. Mehta, J. G. M. Araújo, "CleanRL: High-quality Single-file Implementations of Deep Reinforcement Learning Algorithms", Journal of Machine Learning Research 23(274):1-18, 2022. [JMLR](https://jmlr.org/papers/v23/21-1342.html) - the networks, hyperparameters and update rules, after [sac_continuous_action.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/sac_continuous_action.py).
 - A. Raffin, A. Hill, A. Gleave, A. Kanervisto, M. Ernestus, N. Dormann, "Stable-Baselines3: Reliable Reinforcement Learning Implementations", Journal of Machine Learning Research 22(268):1-8, 2021. [JMLR](https://jmlr.org/papers/v22/20-1364.html) - the convention for the entropy target and log-probability in the unit action box \([-1, 1]^{\dim A}\), so the target entropy is \(-\dim A\) for every actuator range, and for bootstrapping through the time limit.
-- A. Bolychev, G. Malaniya, P. Osinenko, "Critic Monotone Envelope for Assisting Reinforcement Learning Agents", SSRN Electronic Journal, 2026. [DOI](https://doi.org/10.2139/ssrn.6899837) - the benchmark `pendulum_goal` and its `Pendulum` dynamics, cost, initial-state distribution, goal set and time limit, from `calf_envelope/envs/systems.py` and `goal_tasks.py` of [aidagroup/calf-envelope](https://github.com/aidagroup/calf-envelope).
+- A. Bolychev, G. Malaniya, P. Osinenko, "Critic Monotone Envelope for Assisting Reinforcement Learning Agents", SSRN Electronic Journal, 2026. [DOI](https://doi.org/10.2139/ssrn.6899837) - the benchmark `pendulum_goal` and its `Pendulum` dynamics, cost, initial-state distribution, goal set and time limit, from `code/calf_envelope/envs/systems.py` and `goal_tasks.py` of [aidagroup/calf-envelope](https://github.com/aidagroup/calf-envelope).
 - The phased-reactive model, the controller, the training loop, the evaluation and the figures are written for this example.
 
 ## Structure
 
-One tick advances the plant, judges the transition, stores it and makes one soft critic step; after the warm-up, every second critic step is followed by a policy step and a temperature step, and the target critics move at the end of the learning branch. The graph below is drawn from the compiled system:
+One tick advances the plant, judges the transition, stores it and makes one soft critic step; after the warm-up, every second critic step is followed by a policy step and a temperature step, and the target critics move at the end of the learning branch. The graph below is drawn from the compiled system. All 28 compile checks are verified.
 
 ![Phase graph of SAC](../assets/examples/rl_sac/rl_sac_graph.svg#only-light)
 ![Phase graph of SAC](../assets/examples/rl_sac/rl_sac_graph-dark.svg#only-dark)
@@ -130,7 +130,7 @@ The key settings of `SACConfig` (CleanRL names) and of the full run are:
 
 | Setting | CleanRL default | Full run |
 | --- | ---: | ---: |
-| `total_steps` | — | 100 000 |
+| `total_timesteps` / `total_steps` | 1 000 000 | 100 000 |
 | `buffer_size` | 1 000 000 | 1 000 000 |
 | `gamma` | 0.99 | 0.99 |
 | `tau` | 0.005 | 0.005 |
@@ -150,7 +150,7 @@ The key settings of `SACConfig` (CleanRL names) and of the full run are:
 
 ## Result
 
-Full run on the pendulum benchmark (seed 1, 100 000 ticks, 5 000 warm-up ticks), from the command
+What was run: one full run on the pendulum benchmark (seed 1, 100 000 ticks, 5 000 warm-up ticks):
 
 ```bash
 uv run --group torch python -m examples.rl.sac --benchmark pendulum --total-steps 100000 --learning-starts 5000 --seed 1 \
@@ -175,7 +175,7 @@ rollout return   = -308.80
 rollout success  = True
 ```
 
-The updates start at tick 5 000. In 100 000 ticks the mean return of the last ten episodes rises from \(-4319.52\) to \(-232.25\), and all of the last ten episodes end in the goal set; the greedy rollout ends in the goal set in 174 steps with return \(-308.80\). The run takes 1398 s on a shared CPU, 72 ticks per second. The figure at the top of the page is the rollout of this run.
+The updates start at tick 5 000. In 100 000 ticks the mean episode return rises from \(-4319.52\) over the first ten episodes to \(-232.25\) over the last ten, and all of the last ten episodes end in the goal set; the greedy rollout reaches the goal set in 174 steps with return \(-308.80\). The run took 1398 s, 72 ticks per second, on a CPU shared with the other runs of the report. The figure at the top of the page is the rollout of this run.
 
 ## Run it
 

@@ -59,18 +59,23 @@ class SACConfig:
     buffer_size: int = 1_000_000
     """Capacity of the replay buffer."""
     gamma: float = 0.99
+    """Discount factor."""
     tau: float = 0.005
     """Polyak averaging coefficient of the target critics."""
     batch_size: int = 256
+    """Minibatch size."""
     learning_starts: int = 5_000
     """Number of warm-up transitions before updates start."""
     policy_lr: float = 3e-4
+    """Learning rate of Adam for the actor."""
     q_lr: float = 1e-3
     """Learning rate of Adam for the critics and the temperature."""
     policy_frequency: int = 2
+    """Critic updates per actor update."""
     alpha: float = 0.2
     """Entropy coefficient used when autotune is false."""
     autotune: bool = True
+    """Tune the entropy coefficient towards the target entropy."""
     log_every: int = 1_000
     """Ticks between training-log samples."""
 
