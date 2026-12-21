@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 
+from examples.robots import figures
 from examples.robots.omnibot import (
     DRIFT,
     U_MAX,
@@ -43,3 +46,23 @@ def test_omnibot_without_compensation_stalls_outside_the_arrival_radius() -> Non
     assert arrivals == []
     assert samples[-1][6] == 0
     assert samples[-1][8] > WAYPOINT_RADIUS
+
+
+def test_omnibot_writes_figure_graph_and_gif(tmp_path: Path) -> None:
+    system = build_system(compensate=True)
+    compensated, _ = run(compensate=True, steps=20)
+    uncompensated, _ = run(compensate=False, steps=20)
+
+    figures.save_omnibot(system, compensated, uncompensated, tmp_path)
+
+    for name in (
+        "omnibot.svg",
+        "omnibot-dark.svg",
+        "omnibot_graph.svg",
+        "omnibot_graph-dark.svg",
+        "omnibot.gif",
+        "omnibot-dark.gif",
+    ):
+        path = tmp_path / name
+        assert path.is_file()
+        assert path.stat().st_size > 0
