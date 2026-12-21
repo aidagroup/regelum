@@ -56,9 +56,9 @@ x_{i,0} &= \frac{p_i}{\Delta T\,S_p}, &
 x_{i,1} &= \frac{b_i}{\Delta T\,S_b}, &
 x_{i,2} &= \frac{f_i}{S_f}, &
 x_{i,3} &= \frac{n_i}{\Delta T\,S_n},\\
-x_{i,4} &= \frac{p_i}{\max(f_i,1)\,S_{\mathrm{ppf}}}, &
+x_{i,4} &= \frac{p_i}{\max(f_i,10^{-9})\,S_{\mathrm{ppf}}}, &
 x_{i,5} &= \frac{-\sum_{b=1}^{8} q_{ib}\log q_{ib}}{\log 8}, &
-x_{i,6} &= \frac{s_i}{\max(f_i,1)}, &
+x_{i,6} &= \frac{s_i}{\max(f_i,10^{-9})}, &
 x_{i,7} &= \frac{h_i}{\Delta T\,S_h},
 \end{aligned}
 \]

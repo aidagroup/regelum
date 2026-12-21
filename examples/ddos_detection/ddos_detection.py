@@ -441,6 +441,7 @@ def build_system(
     rg.port(logger.Inputs.attack_demand).connect(traffic.State.attack_demand)
     rg.port(logger.Inputs.history).connect(logger.State.history)
 
+    # Phases and guards
     return rg.PhasedReactiveSystem(
         phases=[
             rg.Phase(
@@ -521,6 +522,73 @@ def run(system: rg.PhasedReactiveSystem, steps: int) -> RunResult:
     return RunResult(ticks=ticks, phase_paths=phase_paths, trace=trace)
 
 
+def replay_trace(
+    closed: RunResult,
+    detectors: TrainedDetectors,
+    steps: int,
+) -> tuple[Any, float]:
+    """Replay the recorded trace on the same phase graph and measure feature error."""
+    trace_system = build_trace_system(
+        closed.trace,
+        detectors,
+        n_ap=detectors.n_ap,
+        mitigation_enabled=True,
+    )
+    trace_report = trace_system.compile_report
+    trace_run = run(trace_system, steps)
+    trace_diff = max(
+        float(
+            np.max(
+                np.abs(
+                    np.stack([tick.features for tick in closed.ticks])
+                    - np.stack([tick.features for tick in trace_run.ticks])
+                )
+            )
+        ),
+        0.0,
+    )
+    return trace_report, trace_diff
+
+
+def load_or_train_detectors(weights: Path | None, seed: int) -> TrainedDetectors:
+    """Load the two state dictionaries from ``weights`` or train fresh detectors."""
+    if weights is not None and weights.exists():
+        payload: Any = torch.load(weights, map_location="cpu", weights_only=True)
+        mlp = MLPDetector()
+        lstm = LSTMCorrelator()
+        mlp.load_state_dict(payload["mlp"])
+        lstm.load_state_dict(payload["lstm"])
+        mlp.eval()
+        lstm.eval()
+        return TrainedDetectors(mlp=mlp, lstm=lstm, n_ap=DEFAULT_N_AP, history=HISTORY)
+    detectors = train_detectors(seed=seed)
+    if weights is not None:
+        weights.parent.mkdir(parents=True, exist_ok=True)
+        torch.save(
+            {"mlp": detectors.mlp.state_dict(), "lstm": detectors.lstm.state_dict()},
+            weights,
+        )
+    return detectors
+
+
+def print_result(
+    closed: RunResult,
+    open_loop: RunResult,
+    trace_report: Any,
+    trace_diff: float,
+    written: list[Path],
+) -> None:
+    """Print the detection metrics, replay check and written figure paths."""
+    print()
+    print(format_summary(closed, open_loop))
+    print()
+    print(
+        f"trace-driven compile_ok = {trace_report.ok}, verified = "
+        f"{trace_report.verified}, max feature replay error = {trace_diff:.3e}"
+    )
+    print("figures written: " + ", ".join(str(path) for path in written))
+
+
 @dataclass(frozen=True)
 class Options:
     """Run the DDoS detection and mitigation example."""
@@ -541,24 +609,7 @@ def main() -> None:
     if options.steps < 1:
         raise ValueError("steps must be positive")
 
-    if options.weights is not None and options.weights.exists():
-        payload: Any = torch.load(options.weights, map_location="cpu", weights_only=True)
-        mlp = MLPDetector()
-        lstm = LSTMCorrelator()
-        mlp.load_state_dict(payload["mlp"])
-        lstm.load_state_dict(payload["lstm"])
-        mlp.eval()
-        lstm.eval()
-        detectors = TrainedDetectors(mlp=mlp, lstm=lstm, n_ap=DEFAULT_N_AP, history=HISTORY)
-    else:
-        detectors = train_detectors(seed=options.seed)
-        if options.weights is not None:
-            options.weights.parent.mkdir(parents=True, exist_ok=True)
-            torch.save(
-                {"mlp": detectors.mlp.state_dict(), "lstm": detectors.lstm.state_dict()},
-                options.weights,
-            )
-
+    detectors = load_or_train_detectors(options.weights, options.seed)
     closed_system = build_system(
         detectors,
         n_ap=detectors.n_ap,
@@ -566,7 +617,6 @@ def main() -> None:
         mitigation_enabled=True,
     )
     console.print_compile_summary(closed_system)
-    print()
     closed = run(closed_system, options.steps)
 
     open_system = build_system(
@@ -576,33 +626,7 @@ def main() -> None:
         mitigation_enabled=False,
     )
     open_loop = run(open_system, options.steps)
-
-    trace_system = build_trace_system(
-        closed.trace,
-        detectors,
-        n_ap=detectors.n_ap,
-        mitigation_enabled=True,
-    )
-    trace_report = trace_system.compile_report
-    trace_run = run(trace_system, options.steps)
-    trace_diff = max(
-        float(
-            np.max(
-                np.abs(
-                    np.stack([tick.features for tick in closed.ticks])
-                    - np.stack([tick.features for tick in trace_run.ticks])
-                )
-            )
-        ),
-        0.0,
-    )
-
-    print(format_summary(closed, open_loop))
-    print()
-    print(
-        f"trace-driven compile_ok = {trace_report.ok}, verified = "
-        f"{trace_report.verified}, max feature replay error = {trace_diff:.3e}"
-    )
+    trace_report, trace_diff = replay_trace(closed, detectors, options.steps)
     written = figures.save_all(
         closed_system,
         closed,
@@ -610,7 +634,7 @@ def main() -> None:
         options.output_dir,
         n_ap=detectors.n_ap,
     )
-    print("figures written: " + ", ".join(str(path) for path in written))
+    print_result(closed, open_loop, trace_report, trace_diff, written)
 
 
 if __name__ == "__main__":
