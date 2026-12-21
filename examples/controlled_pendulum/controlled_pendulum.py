@@ -1,42 +1,51 @@
+"""Controlled upright pendulum: a sampled PD torque stabilizes the rod.
+
+Steps (the sections of this file and of the documentation page):
+
+1. Plant      - PendulumODE: uniform rod driven by the held torque.
+2. Controller - Observer and Controller: angle features and clipped PD torque.
+3. Scenario   - step sizes, physical parameters, gains and initial state.
+4. Logging    - Logger: one sample per tick with the held torque.
+"""
+
 from __future__ import annotations
 
-import argparse
 import math
-import sys
-from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
 import casadi as ca
 import numpy as np
-from matplotlib.axes import Axes
-from matplotlib.figure import Figure
 
 import regelum as rg
+from examples.controlled_pendulum import figures
+from examples.controlled_pendulum.figures import draw as draw
+from examples.utils import cli, console
 
-if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-from examples.utils import figstyle
-
-DEFAULT_STEPS = 700
-DEFAULT_OUTPUT = Path("docs/assets/examples/pendulum/controlled_pendulum_response_torque4.svg")
 Sample = tuple[float, float, float, float]
 
 
-def _trim_yticks(ax: Axes) -> None:
-    low, high = ax.get_ylim()
-    ax.set_yticks([tick for tick in ax.get_yticks() if low <= tick <= high])
-
-
+# ---------------------------------------------------------------------------
+# 1. Plant
+# ---------------------------------------------------------------------------
 class PendulumODE(rg.ODENode):
-    mass: float = 1.0
-    length: float = 1.0
-    gravity: float = 9.81
+    """Uniform rod around the upright equilibrium, driven by the pivot torque."""
 
-    def __init__(self, theta0: float, omega0: float) -> None:
+    def __init__(
+        self,
+        theta0: float,
+        omega0: float,
+        *,
+        mass: float | None = None,
+        length: float | None = None,
+        gravity: float | None = None,
+    ) -> None:
         self.theta0 = theta0
         self.omega0 = omega0
+        self.mass = MASS if mass is None else mass
+        self.length = LENGTH if length is None else length
+        self.gravity = GRAVITY if gravity is None else gravity
 
     class State(rg.NodeState):
         theta: float = rg.var(init=lambda self: cast(PendulumODE, self).theta0)
@@ -55,7 +64,12 @@ class PendulumODE(rg.ODENode):
         )
 
 
+# ---------------------------------------------------------------------------
+# 2. Controller
+# ---------------------------------------------------------------------------
 class Observer(rg.Node):
+    """Publishes sine, cosine and angular velocity for the controller."""
+
     class State(rg.NodeState):
         sin_theta: float
         cos_theta: float
@@ -74,12 +88,18 @@ class Observer(rg.Node):
 
 
 class Controller(rg.Node):
-    dt: str = "0.05"
-    tau_max: float = 4.0
+    """Clipped PD torque toward the upright equilibrium, run at ``CONTROL_DT``."""
 
-    def __init__(self, kp: float, kd: float) -> None:
+    def __init__(
+        self,
+        kp: float,
+        kd: float,
+        *,
+        tau_max: float | None = None,
+    ) -> None:
         self.kp = kp
         self.kd = kd
+        self.tau_max = TORQUE_MAX if tau_max is None else tau_max
 
     class State(rg.NodeState):
         tau: float
@@ -96,9 +116,30 @@ class Controller(rg.Node):
         return self.State(tau=tau)
 
 
+# ---------------------------------------------------------------------------
+# 3. Scenario
+# ---------------------------------------------------------------------------
+PLANT_DT = "0.01"  # s, integration step of the plant (100 Hz)
+CONTROL_DT = "0.05"  # s, controller step (20 Hz)
+MASS = 1.0  # kg, rod mass
+LENGTH = 1.0  # m, rod length
+GRAVITY = 9.81  # m/s^2, gravitational acceleration
+KP = 14.0  # N m / rad, proportional gain
+KD = 4.0  # N m s / rad, derivative gain
+TORQUE_MAX = 4.0  # N m, command saturation
+THETA0 = math.pi  # rad, start hanging down
+OMEGA0 = 0.0  # rad/s, initial angular velocity
+DEFAULT_STEPS = 700  # ticks of the default run
+
+
+# ---------------------------------------------------------------------------
+# 4. Logging
+# ---------------------------------------------------------------------------
 class Logger(rg.Node):
+    """Appends time, angle, angular velocity and held torque every tick."""
+
     class State(rg.NodeState):
-        samples: list[tuple[float, float, float, float]] = rg.var(init=list)
+        samples: list[Sample] = rg.var(init=list)
 
     def update(
         self,
@@ -112,45 +153,23 @@ class Logger(rg.Node):
         return self.State(samples=state.samples)
 
 
-def draw(system: rg.PhasedReactiveSystem, samples: Sequence[Sample]) -> Figure:
-    """Phase graph, pendulum angle, angular velocity and control torque over time."""
-    th = figstyle.theme()
-    time = [sample[0] for sample in samples]
-    theta = [sample[1] for sample in samples]
-    omega = [sample[2] for sample in samples]
-    tau = [sample[3] for sample in samples]
-
-    board = figstyle.storyboard(system, side="left", plot_height=4.4)
-    angle_ax, omega_ax, torque_ax = board.plots.subplots(3, 1, sharex=True)
-    angle_ax.plot(time, theta, color=th.series[0])
-    figstyle.title(angle_ax, "Pendulum angle", unit="radians")
-    _trim_yticks(angle_ax)
-    omega_ax.plot(time, omega, color=th.series[6])
-    figstyle.title(omega_ax, "Angular velocity", unit="radians per second")
-    _trim_yticks(omega_ax)
-    torque_ax.step(time, tau, where="post", color=th.series[1])
-    figstyle.reference_line(torque_ax, Controller.tau_max, "torque limit")
-    figstyle.reference_line(torque_ax, -Controller.tau_max, "torque limit")
-    torque_ax.set_ylim(-Controller.tau_max - 0.5, Controller.tau_max + 0.5)
-    torque_ax.set_yticks([-Controller.tau_max, 0.0, Controller.tau_max])
-    figstyle.title(torque_ax, "Control torque", unit="newton metres")
-    torque_ax.set_xlabel("time (s)")
-    torque_ax.set_xlim(time[0], time[-1])
-    return board.fig
-
-
 def build_system(
-    theta0: float = math.pi,
-    omega0: float = 0.0,
-    kp: float = 14.0,
-    kd: float = 4.0,
+    theta0: float = THETA0,
+    omega0: float = OMEGA0,
+    kp: float = KP,
+    kd: float = KD,
 ) -> rg.PhasedReactiveSystem:
+    """Wire plant, observer, controller and logger into a closed loop."""
+    # 1. Plant
     pendulum = PendulumODE(theta0=theta0, omega0=omega0)
-    plant = rg.ODESystem(nodes=(pendulum,), dt="0.01")
+    plant = rg.ODESystem(nodes=(pendulum,), dt=PLANT_DT)
+    # 2. Controller
     observer = Observer()
-    controller = Controller(kp=kp, kd=kd)
+    controller = Controller(kp=kp, kd=kd, dt=CONTROL_DT)
+    # 3. Scenario: PLANT_DT, CONTROL_DT, gains and initial state are section 3.
+    # 4. Logging
     logger = Logger()
-
+    # Phases and guards
     return rg.PhasedReactiveSystem(
         phases=[
             rg.Phase(
@@ -168,40 +187,60 @@ def build_system(
     )
 
 
-def run_samples(system: rg.PhasedReactiveSystem, steps: int) -> list[Sample]:
+def run(
+    theta0: float = THETA0,
+    omega0: float = OMEGA0,
+    kp: float = KP,
+    kd: float = KD,
+    steps: int = DEFAULT_STEPS,
+    system: rg.PhasedReactiveSystem | None = None,
+) -> list[Sample]:
+    """Run the closed loop and return the logged samples."""
+    if system is None:
+        system = build_system(theta0=theta0, omega0=omega0, kp=kp, kd=kd)
     system.run(steps)
     return cast(list[Sample], system.read(Logger.State.samples))
 
 
-def run(
-    theta0: float = math.pi,
-    omega0: float = 0.0,
-    kp: float = 14.0,
-    kd: float = 4.0,
-    steps: int = DEFAULT_STEPS,
-) -> list[Sample]:
-    system = build_system(theta0=theta0, omega0=omega0, kp=kp, kd=kd)
-    return run_samples(system, steps)
+@dataclass(frozen=True)
+class Options:
+    """Run the controlled pendulum example."""
+
+    theta0: float = THETA0
+    """Initial angle from the upright position, in radians."""
+    omega0: float = OMEGA0
+    """Initial angular velocity, in radians per second."""
+    kp: float = KP
+    """Proportional gain of the PD controller."""
+    kd: float = KD
+    """Derivative gain of the PD controller."""
+    steps: int = DEFAULT_STEPS
+    """Number of ticks."""
+    output_dir: Path = Path("docs/assets/examples/controlled_pendulum")
+    """Where the figure, the structure graph and the animation are written."""
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run the controlled pendulum example.")
-    parser.add_argument("--theta0", type=float, default=math.pi)
-    parser.add_argument("--omega0", type=float, default=0.0)
-    parser.add_argument("--kp", type=float, default=14.0)
-    parser.add_argument("--kd", type=float, default=4.0)
-    parser.add_argument("--steps", type=int, default=DEFAULT_STEPS)
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    args = parser.parse_args()
-
-    system = build_system(theta0=args.theta0, omega0=args.omega0, kp=args.kp, kd=args.kd)
-    samples = run_samples(system, args.steps)
-    figstyle.save(lambda: draw(system, samples), args.output)
+    options = cli.parse(Options)
+    system = build_system(
+        theta0=options.theta0, omega0=options.omega0, kp=options.kp, kd=options.kd
+    )
+    console.print_compile_summary(system)
+    samples = run(
+        theta0=options.theta0,
+        omega0=options.omega0,
+        kp=options.kp,
+        kd=options.kd,
+        steps=options.steps,
+        system=system,
+    )
+    figures.save_all(system, samples, options.output_dir, tau_max=TORQUE_MAX)
     time, theta, omega, tau = samples[-1]
     print(f"time={time:.2f}")
     print(f"theta={theta:.6f}")
     print(f"omega={omega:.6f}")
     print(f"tau={tau:.6f}")
+    print(f"figure = {options.output_dir / 'controlled_pendulum.svg'}")
 
 
 if __name__ == "__main__":
