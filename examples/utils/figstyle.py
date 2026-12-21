@@ -165,6 +165,7 @@ def theme() -> Theme:
 
 def _rc(th: Theme) -> dict[str, Any]:
     return {
+        "svg.hashsalt": "regelum",  # stable element ids: a rerun writes the same file
         "font.family": "sans-serif",
         "font.sans-serif": FONT_FAMILY,
         "font.size": 8.5,
@@ -238,6 +239,13 @@ def use(name: str | Theme = "light") -> Iterator[Theme]:
         fonts.setLevel(level)
 
 
+# No creation date in the files, so that a rerun of an example reproduces them byte for byte.
+_STABLE_METADATA: dict[str, dict[str, Any]] = {
+    ".svg": {"Date": None},
+    ".pdf": {"CreationDate": None, "ModDate": None},
+}
+
+
 def save(
     draw: Callable[[], Figure],
     path: str | Path,
@@ -262,7 +270,7 @@ def save(
         with use(name):
             fig = draw()
             _finalize(fig)
-            fig.savefig(target)
+            fig.savefig(target, metadata=_STABLE_METADATA.get(target.suffix.lower()))
             plt.close(fig)
         written.append(target)
     return written
