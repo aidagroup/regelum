@@ -1,6 +1,6 @@
 import pytest
 
-from examples.free_pendulum.standalone import build_system
+from examples.free_pendulum.free_pendulum import build_system
 
 
 def test_free_pendulum_example_runs_and_logs_samples() -> None:

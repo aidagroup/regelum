@@ -22,7 +22,7 @@ and [phase declarations](../../docs/concepts/phases.md).
   ordered without a delay.
 - `scilab_resolved.png` shows the conventional Xcos repair with an explicit
   delay-like block.
-- `rg_reproduce_scilab.py` shows the Regelum equivalent: one invalid
+- `xcos_loop_resolving.py` shows the Regelum equivalent: one invalid
   `literal-loop` phase and one valid `sum -> gain -> terminate` schedule.
 
 ## What It Displays
@@ -34,5 +34,5 @@ The script first prints the C1 diagnostic for the literal loop. It then prints
 Run it:
 
 ```bash
-uv run python examples/xcos_loop_resolving/rg_reproduce_scilab.py
+uv run python examples/xcos_loop_resolving/xcos_loop_resolving.py
 ```

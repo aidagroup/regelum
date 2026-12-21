@@ -36,5 +36,5 @@ uv run marimo edit examples/free_pendulum/rg-examples-free-pendulum.py
 Run the same example as standalone Python:
 
 ```bash
-uv run python examples/free_pendulum/standalone.py
+uv run python examples/free_pendulum/free_pendulum.py
 ```

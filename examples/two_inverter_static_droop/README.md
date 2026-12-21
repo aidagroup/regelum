@@ -38,13 +38,13 @@ voltages together with the switched load resistance.
 Run the standalone example:
 
 ```bash
-uv run python examples/two_inverter_static_droop/standalone.py
+uv run python examples/two_inverter_static_droop/two_inverter_static_droop.py
 ```
 
 Generate the documentation plot:
 
 ```bash
-uv run python examples/two_inverter_static_droop/standalone.py \
+uv run python examples/two_inverter_static_droop/two_inverter_static_droop.py \
   --steps 2000
 ```
 

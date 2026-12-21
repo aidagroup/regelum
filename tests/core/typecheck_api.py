@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import regelum as rg
-from examples.controlled_pendulum.standalone import Controller, PendulumODE
+from examples.controlled_pendulum.controlled_pendulum import Controller, PendulumODE
 
 
 def check_inputs(inputs: ObserverInputs) -> None:

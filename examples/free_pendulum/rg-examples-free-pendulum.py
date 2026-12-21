@@ -144,7 +144,7 @@ def _(run_response):
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
 
-    from examples.free_pendulum.standalone import build_system, draw
+    from examples.free_pendulum.free_pendulum import build_system, draw
 
     samples = run_response()
     fig = draw(build_system(), samples)

@@ -251,7 +251,7 @@ first phase before `Gain` has run for the first time; it has an initial value
 ## Run
 
 ```bash
-uv run python -m examples.xcos_loop_resolving.rg_reproduce_scilab
+uv run python -m examples.xcos_loop_resolving.xcos_loop_resolving
 ```
 
 Output:
@@ -292,8 +292,8 @@ and the lower panel shows the recorded `Trash.last`:
 ![Xcos phase-scheduled loop ticks](../assets/examples/xcos_loop_resolving/xcos_loop_resolving.svg#only-light)
 ![Xcos phase-scheduled loop ticks](../assets/examples/xcos_loop_resolving/xcos_loop_resolving-dark.svg#only-dark)
 
-??? example "Full source: `examples/xcos_loop_resolving/rg_reproduce_scilab.py`"
+??? example "Full source: `examples/xcos_loop_resolving/xcos_loop_resolving.py`"
 
     ```python
-    --8<-- "examples/xcos_loop_resolving/rg_reproduce_scilab.py"
+    --8<-- "examples/xcos_loop_resolving/xcos_loop_resolving.py"
     ```

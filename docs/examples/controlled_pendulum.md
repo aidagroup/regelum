@@ -280,13 +280,13 @@ flowchart LR
 Run the standalone example:
 
 ```bash
-uv run python examples/controlled_pendulum/standalone.py
+uv run python examples/controlled_pendulum/controlled_pendulum.py
 ```
 
 Save the response plot:
 
 ```bash
-uv run python examples/controlled_pendulum/standalone.py \
+uv run python examples/controlled_pendulum/controlled_pendulum.py \
   --output docs/assets/examples/pendulum/controlled_pendulum_response_torque4.svg
 ```
 
@@ -311,5 +311,5 @@ dependency metadata.
 ??? example "Standalone Python listing"
 
     ```python
-    --8<-- "examples/controlled_pendulum/standalone.py"
+    --8<-- "examples/controlled_pendulum/controlled_pendulum.py"
     ```

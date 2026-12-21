@@ -1,4 +1,4 @@
-from examples.controlled_pendulum.standalone import run
+from examples.controlled_pendulum.controlled_pendulum import run
 
 
 def test_controlled_pendulum_example_runs() -> None:

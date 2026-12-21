@@ -251,5 +251,5 @@ dependency metadata.
 ??? example "Standalone Python listing"
 
     ```python
-    --8<-- "examples/free_pendulum/standalone.py"
+    --8<-- "examples/free_pendulum/free_pendulum.py"
     ```

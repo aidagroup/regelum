@@ -39,11 +39,11 @@ uv run marimo edit examples/controlled_pendulum/rg-examples-controlled-pendulum.
 Run the same example as standalone Python:
 
 ```bash
-uv run python examples/controlled_pendulum/standalone.py
+uv run python examples/controlled_pendulum/controlled_pendulum.py
 ```
 
 Save the response plot:
 
 ```bash
-uv run python examples/controlled_pendulum/standalone.py --output artifacts/controlled_pendulum_response.png
+uv run python examples/controlled_pendulum/controlled_pendulum.py --output artifacts/controlled_pendulum_response.png
 ```
