@@ -100,6 +100,18 @@ def build_literal_system() -> rg.PhasedReactiveSystem:
     )
 
 
+def print_literal_rejection() -> None:
+    """Compile the literal diagram and print the C1 violation it raises."""
+    print("=== literal diagram ===")
+    try:
+        build_literal_system()
+    except rg.CompileError as exc:
+        for issue in exc.report.issues:
+            print(f"{issue.location}: {issue.message}")
+    else:
+        raise RuntimeError("Expected C1 violation for the literal loop.")
+
+
 # ---------------------------------------------------------------------------
 # 3. Resolution with phases
 # ---------------------------------------------------------------------------
@@ -107,6 +119,7 @@ def build_literal_system() -> rg.PhasedReactiveSystem:
 
 def build_system() -> rg.PhasedReactiveSystem:
     """Split the loop into a ``sum`` phase followed by a ``gain`` phase."""
+    # Phases and guards
     return rg.PhasedReactiveSystem(
         phases=[
             rg.Phase(
@@ -139,31 +152,34 @@ class Options:
     """Where the result figure and the structure graph are written."""
 
 
-def main() -> None:
-    options = cli.parse(Options)
-    print("=== literal diagram ===")
-    try:
-        build_literal_system()
-    except rg.CompileError as exc:
-        for issue in exc.report.issues:
-            print(f"{issue.location}: {issue.message}")
-    else:
-        raise RuntimeError("Expected C1 violation for the literal loop.")
-
-    print("\n=== phase-scheduled feedback ===")
-    system = build_system()
-    console.print_compile_summary(system)
+def run(
+    system: rg.PhasedReactiveSystem,
+    ticks: int = 10,
+) -> list[tuple[int, float, float, float]]:
+    """Step the system and return (tick, Sum.total, Gain.output, Trash.last) samples."""
     samples: list[tuple[int, float, float, float]] = []
-    for tick in range(1, options.ticks + 1):
+    for tick in range(1, ticks + 1):
         system.step()
         state = system.snapshot()
         samples.append((tick, state["Sum.total"], state["Gain.output"], state["Trash.last"]))
-        if tick <= 5:
-            print(
-                f"tick {tick}: sum={state['Sum.total']}, "
-                f"gain={state['Gain.output']}, trash={state['Trash.last']}"
-            )
+    return samples
+
+
+def print_result(samples: list[tuple[int, float, float, float]]) -> None:
+    """Print the first five tick values of the phase-scheduled loop."""
+    for tick, total, gain, trash in samples[:5]:
+        print(f"tick {tick}: sum={total}, gain={gain}, trash={trash}")
+
+
+def main() -> None:
+    options = cli.parse(Options)
+    print_literal_rejection()
+    print("\n=== phase-scheduled feedback ===")
+    system = build_system()
+    console.print_compile_summary(system)
+    samples = run(system, options.ticks)
     figures.save_all(system, samples, options.output_dir)
+    print_result(samples)
 
 
 if __name__ == "__main__":

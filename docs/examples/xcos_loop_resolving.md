@@ -37,8 +37,8 @@ previous tick because `Gain` is not active in the `sum` phase.
 
 | Phase | Nodes | What happens |
 | --- | --- | --- |
-| `sum` | `Constant`, `Sum` | `Constant` publishes 1.0; `Sum` computes `1 + g_{k-1}` and transitions unconditionally to `gain`. |
-| `gain` | `Gain`, `Trash` | `Gain` computes `-s_k`; `Trash` records it and the phase terminates the tick. |
+| `sum` | `Constant`, `Sum` | `Constant` publishes 1.0; `Sum` computes \(1 + g_{k-1}\) and transitions unconditionally to `gain`. |
+| `gain` | `Gain`, `Trash` | `Gain` computes \(-s_k\); `Trash` records it and the phase terminates the tick. |
 
 ## Steps
 
