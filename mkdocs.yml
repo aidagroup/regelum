@@ -45,7 +45,7 @@ theme:
     - content.code.copy
 
 exclude_docs: |
-  assets/examples/rl/results.md
+  assets/examples/rl_benchmarks/results.md
 
 plugins:
   - search

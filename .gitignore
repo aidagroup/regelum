@@ -7,3 +7,6 @@ __marimo__/
 site/
 dist/
 src/regelum/_version.py
+
+# Outputs of example runs that are not documentation assets
+outputs/
