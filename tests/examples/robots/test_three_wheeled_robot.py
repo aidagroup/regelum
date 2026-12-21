@@ -4,11 +4,11 @@ import math
 from pathlib import Path
 
 from examples.robots import figures
+from examples.robots.geometry import wrap
 from examples.robots.three_wheeled_robot import (
     MODE_NAMES,
     OMEGA_MAX,
     V_MAX,
-    _wrap,
     build_system,
     run,
 )
@@ -55,7 +55,7 @@ def test_three_wheeled_robot_parks_at_origin_within_the_command_bounds() -> None
 
     assert len(samples) == 700
     assert math.hypot(final[2], final[3]) < 0.05
-    assert abs(_wrap(final[4])) < 0.02
+    assert abs(wrap(final[4])) < 0.02
     assert max(abs(sample[5]) for sample in samples) <= V_MAX + 1e-12
     assert max(abs(sample[6]) for sample in samples) <= OMEGA_MAX + 1e-12
 

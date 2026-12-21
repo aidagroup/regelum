@@ -29,6 +29,7 @@ import numpy as np
 
 import regelum as rg
 from examples.robots import figures
+from examples.robots.geometry import saturate, wrap
 from examples.utils import cli, console
 
 Pose = tuple[float, float, float]
@@ -40,11 +41,6 @@ Pose = tuple[float, float, float]
 DT = "0.02"  # s, integration step of the plant
 V_MAX = 1.0  # m/s, speed command bound
 OMEGA_MAX = 3.0  # rad/s, turn-rate command bound
-
-
-def _wrap(angle: float) -> float:
-    """Wrap an angle into ``(-pi, pi]``."""
-    return math.atan2(math.sin(angle), math.cos(angle))
 
 
 class RobotODE(rg.ODENode):
@@ -90,10 +86,6 @@ AVOID_GAIN = 1.6  # dimensionless, weight of the avoidance push
 ROUNDABOUT_ANGLE = math.radians(60.0)  # rad, rotation of the push to the right
 
 
-def _saturate(value: float, limit: float) -> float:
-    return max(-limit, min(limit, value))
-
-
 def _make_inputs(name: str, sources: dict[str, Any]) -> type[rg.NodeInputs]:
     """Create an input namespace from a mapping of port names to sources."""
     return type(name, (rg.NodeInputs,), sources)
@@ -101,9 +93,9 @@ def _make_inputs(name: str, sources: dict[str, Any]) -> type[rg.NodeInputs]:
 
 def steer(direction: np.ndarray, demand: float, theta: float) -> np.ndarray:
     """Unicycle command that turns toward ``direction`` and moves at ``demand`` of the speed."""
-    bearing = _wrap(math.atan2(float(direction[1]), float(direction[0])) - theta)
+    bearing = wrap(math.atan2(float(direction[1]), float(direction[0])) - theta)
     speed = V_MAX * min(1.0, demand) * max(math.cos(bearing), 0.0)
-    return np.array([speed, _saturate(GAIN_BEARING * bearing, OMEGA_MAX)])
+    return np.array([speed, saturate(GAIN_BEARING * bearing, OMEGA_MAX)])
 
 
 class GoToGoalController(rg.Node):
@@ -248,7 +240,7 @@ def initial_poses(n_robots: int) -> tuple[Pose, ...]:
     for index in range(n_robots):
         angle = 2.0 * math.pi * index / n_robots
         radius = ring_radius(n_robots) + 0.25 * ((index % 3) - 1)
-        poses.append((radius * math.cos(angle), radius * math.sin(angle), _wrap(angle + math.pi)))
+        poses.append((radius * math.cos(angle), radius * math.sin(angle), wrap(angle + math.pi)))
     return tuple(poses)
 
 

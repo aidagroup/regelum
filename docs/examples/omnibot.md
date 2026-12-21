@@ -19,7 +19,7 @@ The plant is a kinematic point that moves with the commanded velocity plus an un
 ![Phase graph of the omnibot](../assets/examples/omnibot/omnibot_graph.svg#only-light)
 ![Phase graph of the omnibot](../assets/examples/omnibot/omnibot_graph-dark.svg#only-dark)
 
-Every tick runs `ArrivalMonitor` and `DriftObserver` in `sense`, optionally enters `advance_waypoint` for the ledger, then runs `control`, `plant` and `log`. 13 compile checks verified.
+Every tick runs `ArrivalMonitor` and `DriftObserver` in `sense`, optionally enters `advance_waypoint` for the ledger, then runs `control`, `plant` and `log`. All 13 compile checks are verified.
 
 | Phase | Nodes | What happens |
 | --- | --- | --- |
@@ -81,6 +81,8 @@ The robot starts at the origin \(p = (0, 0)\) m under a constant unknown drift \
 `Logger` reads `rg.Clock.tick`, `rg.Clock.time`, the position, the command, the waypoint index, `arrived`, the distance and the drift estimate, and appends one sample per tick.
 
 ## Result
+
+What was run: the default 1000-tick run (20 s of simulated time), once with and once without drift compensation, no random seed:
 
 ```bash
 uv run python -m examples.robots.omnibot

@@ -25,6 +25,7 @@ import numpy as np
 
 import regelum as rg
 from examples.robots import figures
+from examples.robots.geometry import saturate, wrap
 from examples.utils import cli, console
 
 # ---------------------------------------------------------------------------
@@ -35,14 +36,9 @@ V_MAX = 1.0  # m/s, speed command bound
 OMEGA_MAX = 2.0  # rad/s, turn-rate command bound
 
 
-def _wrap(angle: float) -> float:
-    """Wrap an angle into ``(-pi, pi]``."""
-    return math.atan2(math.sin(angle), math.cos(angle))
-
-
 def bearing_error(x: float, y: float, theta: float) -> float:
     """Angle from the heading of the robot to the direction of the goal at the origin."""
-    return _wrap(math.atan2(-y, -x) - theta)
+    return wrap(math.atan2(-y, -x) - theta)
 
 
 class RobotODE(rg.ODENode):
@@ -108,10 +104,6 @@ def _latch(previous: bool, error: float, enter: float, exit_: float) -> bool:
     return error < enter
 
 
-def _saturate(value: float, limit: float) -> float:
-    return max(-limit, min(limit, value))
-
-
 class ModeEstimator(rg.Node):
     """Reads the pose and latches the three flags that select the mode."""
 
@@ -132,7 +124,7 @@ class ModeEstimator(rg.Node):
     def update(self, inputs: Inputs) -> State:
         distance = math.hypot(inputs.x, inputs.y)
         bearing = abs(bearing_error(inputs.x, inputs.y, inputs.theta))
-        heading = abs(_wrap(inputs.theta))
+        heading = abs(wrap(inputs.theta))
 
         at_goal = _latch(inputs.previous_at_goal, distance, AT_GOAL_ENTER, AT_GOAL_EXIT)
         facing = _latch(inputs.previous_facing, bearing, FACING_ENTER, FACING_EXIT)
@@ -165,7 +157,7 @@ class TurnToGoalController(rg.Node):
 
     def update(self, inputs: Inputs) -> State:
         bearing = bearing_error(inputs.x, inputs.y, inputs.theta)
-        return self.State(v=0.0, omega=_saturate(GAIN_TURN * bearing, OMEGA_MAX))
+        return self.State(v=0.0, omega=saturate(GAIN_TURN * bearing, OMEGA_MAX))
 
 
 class DriveController(rg.Node):
@@ -184,7 +176,7 @@ class DriveController(rg.Node):
         distance = math.hypot(inputs.x, inputs.y)
         bearing = bearing_error(inputs.x, inputs.y, inputs.theta)
         speed = min(V_MAX, GAIN_DISTANCE * distance) * max(math.cos(bearing), 0.0)
-        return self.State(v=speed, omega=_saturate(GAIN_BEARING * bearing, OMEGA_MAX))
+        return self.State(v=speed, omega=saturate(GAIN_BEARING * bearing, OMEGA_MAX))
 
 
 class FinalTurnController(rg.Node):
@@ -198,7 +190,7 @@ class FinalTurnController(rg.Node):
         omega: float = rg.var(init=0.0)
 
     def update(self, inputs: Inputs) -> State:
-        return self.State(v=0.0, omega=_saturate(-GAIN_TURN * _wrap(inputs.theta), OMEGA_MAX))
+        return self.State(v=0.0, omega=saturate(-GAIN_TURN * wrap(inputs.theta), OMEGA_MAX))
 
 
 class HoldController(rg.Node):
@@ -242,7 +234,7 @@ class Actuator(rg.Node):
             v, omega = inputs.final_v, inputs.final_omega
         else:
             v, omega = inputs.hold_v, inputs.hold_omega
-        return self.State(command=np.array([_saturate(v, V_MAX), _saturate(omega, OMEGA_MAX)]))
+        return self.State(command=np.array([saturate(v, V_MAX), saturate(omega, OMEGA_MAX)]))
 
 
 # ---------------------------------------------------------------------------
@@ -363,7 +355,7 @@ def print_result(samples: list[LoggerSample], output_dir: Path) -> None:
     print(f"steps = {len(samples)}, dt = {DT} s")
     print(f"final pose = (x={final[2]:.6f}, y={final[3]:.6f}, theta={final[4]:.6f})")
     print(f"final position error = {math.hypot(final[2], final[3]):.6f} m")
-    print(f"final heading error = {abs(_wrap(final[4])):.6f} rad")
+    print(f"final heading error = {abs(wrap(final[4])):.6f} rad")
     print(f"largest speed command = {max(abs(sample[5]) for sample in samples):.3f} m/s")
     print(f"largest turn-rate command = {max(abs(sample[6]) for sample in samples):.3f} rad/s")
     if parked is not None:

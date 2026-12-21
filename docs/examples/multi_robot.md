@@ -19,7 +19,7 @@ Three kinematic robots swap places across a ring; a safety monitor switches the 
 ![Phase graph of the multi-robot swap](../assets/examples/multi_robot/multi_robot_graph.svg#only-light)
 ![Phase graph of the multi-robot swap](../assets/examples/multi_robot/multi_robot_graph-dark.svg#only-dark)
 
-Every tick runs `SafetyMonitor` in `sense`, enters one guarded branch with the branch controllers and `FleetActuator`, then integrates the plant in `plant` and logs in `log`. 13 compile checks verified for each fleet size in `(2, 3, 4, 6, 8)`.
+Every tick runs `SafetyMonitor` in `sense`, enters one guarded branch with the branch controllers and `FleetActuator`, then integrates the plant in `plant` and logs in `log`. All 13 compile checks are verified for each fleet size in `(2, 3, 4, 6, 8)`.
 
 | Phase | Nodes | What happens |
 | --- | --- | --- |
@@ -51,7 +51,20 @@ Each robot \(i\) is a kinematic unicycle with pose \((x_i, y_i, \theta_i)\) and 
 
 ### 2. Supervisor and controllers
 
-All discrete nodes run at `CONTROL_DT = "0.02"` s. The steering bounds are `V_MAX = 1.0` m/s (\(V_{\max}\)) and `OMEGA_MAX = 3.0` rad/s (\(\Omega_{\max}\)), with gains `GAIN_DISTANCE = 1.0` s⁻¹ and `GAIN_BEARING = 3.0` s⁻¹. The safety-monitor parameters are `SAFETY_DISTANCE = 0.6` m, `TRIGGER_DISTANCE = 1.8` m, `RELEASE_DISTANCE = 2.2` m, `INFLUENCE_DISTANCE = 2.2` m, `AVOID_GAIN = 1.6`, and `ROUNDABOUT_ANGLE` of \(60^\circ\) (\(\pi/3\) rad).
+All discrete nodes run every `CONTROL_DT = "0.02"` s with these constants:
+
+| Constant | Value | Meaning |
+| --- | --- | --- |
+| `V_MAX` | 1.0 m/s | Speed bound \(V_{\max}\) |
+| `OMEGA_MAX` | 3.0 rad/s | Turn-rate bound \(\Omega_{\max}\) |
+| `GAIN_DISTANCE` | 1.0 s⁻¹ | Gain on the distance to the goal |
+| `GAIN_BEARING` | 3.0 s⁻¹ | Gain on the bearing error |
+| `SAFETY_DISTANCE` | 0.6 m | Minimum separation; the push weight reaches 1 at this distance |
+| `TRIGGER_DISTANCE` | 1.8 m | `conflict` rises below this distance |
+| `RELEASE_DISTANCE` | 2.2 m | `conflict` clears at this distance |
+| `INFLUENCE_DISTANCE` | 2.2 m | Range within which a neighbour pushes |
+| `AVOID_GAIN` | 1.6 | Weight of the avoidance push |
+| `ROUNDABOUT_ANGLE` | \(60^\circ\) | Rotation of the push to the right |
 
 `SafetyMonitor` computes the Euclidean distance \(d_{ij} = \|p_i - p_j\|\) for every pair and publishes its minimum as `min_distance`. For each pair closer than `INFLUENCE_DISTANCE`, it builds the weight and unit direction
 
@@ -103,6 +116,8 @@ With \(\alpha_i = 2\pi i / n_{\text{robots}}\), the start ring has radius \(r_{\
 
 ## Result
 
+What was run: the default 700-tick run (14 s of simulated time) with three robots, the same run without avoidance, and one compilation of the fleets of 2, 3, 4, 6 and 8 robots; no random seed:
+
 ```bash
 uv run python -m examples.robots.multi_robot
 ```
@@ -124,15 +139,15 @@ largest final goal distance = 0.000359 m
 
 scaling with the number of robots:
 n_robots | nodes | continuous_states | verified_checks | compile_time_s
-       2 |    10 |                 6 |              13 |         0.0137
-       3 |    13 |                 9 |              13 |         0.0149
-       4 |    16 |                12 |              13 |         0.0248
-       6 |    22 |                18 |              13 |         0.0204
-       8 |    28 |                24 |              13 |         0.0275
+       2 |    10 |                 6 |              13 |         0.0182
+       3 |    13 |                 9 |              13 |         0.0140
+       4 |    16 |                12 |              13 |         0.0153
+       6 |    22 |                18 |              13 |         0.0185
+       8 |    28 |                24 |              13 |         0.0215
 figure = docs/assets/examples/multi_robot/multi_robot.svg
 ```
 
-The `avoid` branch runs for `134` ticks from \(t = 1.86\) s to \(t = 4.52\) s. The smallest distance is `1.028303` m with avoidance, above the `0.600` m safety distance, and `0.125300` m without avoidance. Every robot ends within `0.000359` m of its goal. Each added robot adds its `RobotODE`, `GoToGoalController` and `AvoidanceController`, so the node count grows by three and `continuous_states = 3 * n_robots`; the compile checks stay at `13`.
+The `avoid` branch runs for `134` ticks from \(t = 1.86\) s to \(t = 4.52\) s. The smallest distance is `1.028303` m with avoidance, above the `0.600` m safety distance, and `0.125300` m without avoidance. Every robot ends within `0.000359` m of its goal. Each added robot adds its `RobotODE`, `GoToGoalController` and `AvoidanceController`, so the node count grows by three and `continuous_states = 3 * n_robots`; the compile checks stay at `13`. `compile_time_s` is the wall-clock time of one compilation in this run and varies between machines and runs.
 
 ## Run it
 

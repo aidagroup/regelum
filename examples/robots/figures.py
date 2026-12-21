@@ -12,10 +12,12 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.patches import Circle
 
 import regelum as rg
+from examples.robots.geometry import wrap
 from examples.utils import animation, figstyle
 
 
@@ -68,6 +70,15 @@ class _RobotGlyph:
             self.patch.remove()
         figstyle.robot(self.ax, x, y, heading, self.color, size=self.size)
         self.patch = self.ax.patches[-1]
+
+
+def _headroom(ax: Axes, lines: int) -> None:
+    """Reserve room above the paths for ``lines`` lines of stamp text.
+
+    Call it after drawing the paths and before ``figstyle.plane``.
+    """
+    box = ax.dataLim
+    ax.update_datalim([(box.x0, box.y1 + 0.075 * lines * box.height)])
 
 
 def _along_path(xs: list[float], ys: list[float], fractions: tuple[float, ...]) -> list[int]:
@@ -144,9 +155,7 @@ def draw_parking(
         color=blue,
         label="bearing error",
     )
-    angle_ax.plot(
-        times, [model._wrap(theta) for theta in headings[1:]], color=violet, label="heading"
-    )
+    angle_ax.plot(times, [wrap(theta) for theta in headings[1:]], color=violet, label="heading")
     figstyle.title(angle_ax, "Angles", unit="radians")
     figstyle.legend(angle_ax)
 
@@ -452,6 +461,7 @@ def omnibot_scene(
     route_text = ax.text(
         0.02, 0.885, "", transform=ax.transAxes, ha="left", va="top", fontsize=8.0, color=th.ink2
     )
+    _headroom(ax, lines=3)
     figstyle.plane(ax, "Top view", margin=0.14)
     glyph = _RobotGlyph(ax, blue, 0.17)
 
@@ -686,6 +696,7 @@ def multi_robot_scene(samples: Sequence[Any], frames: int, *, n_robots: int = 3)
             fontsize=7.5,
             color=th.ink2,
         )
+    _headroom(ax, lines=2)
     figstyle.plane(ax, "Top view", margin=0.16)
     growing = [ax.plot([], [], color=color, linewidth=1.9, zorder=3)[0] for color in robot_colors]
     circles = []

@@ -19,7 +19,7 @@ The plant is a unicycle driven by a speed command and a turn rate. A `ModeEstima
 ![Phase graph of the three-wheeled robot](../assets/examples/three_wheeled_robot/three_wheeled_robot_graph.svg#only-light)
 ![Phase graph of the three-wheeled robot](../assets/examples/three_wheeled_robot/three_wheeled_robot_graph-dark.svg#only-dark)
 
-Every tick starts with `ModeEstimator` in `sense`, enters exactly one guarded mode phase with its controller and `Actuator`, integrates the plant in `plant`, and logs in `log`. 17 compile checks verified.
+Every tick starts with `ModeEstimator` in `sense`, enters exactly one guarded mode phase with its controller and `Actuator`, integrates the plant in `plant`, and logs in `log`. All 17 compile checks are verified.
 
 | Phase | Nodes | What happens |
 | --- | --- | --- |
@@ -95,6 +95,8 @@ At the start `at_goal` and `facing` are false, so the robot first pivots in `tur
 `Logger` reads `rg.Clock.tick`, `rg.Clock.time`, the pose, the command and `active_mode`, and appends one sample `(tick, time, x, y, theta, v, omega, active_mode)` per tick.
 
 ## Result
+
+What was run: the default 800-tick run (16 s of simulated time), no random seed:
 
 ```bash
 uv run python -m examples.robots.three_wheeled_robot
