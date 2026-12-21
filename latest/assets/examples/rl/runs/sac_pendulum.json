@@ -1,0 +1,1606 @@
+{
+ "algorithm": "SAC",
+ "benchmark": "pendulum",
+ "seed": 1,
+ "total_steps": 100000,
+ "wall_time": 1244.895479801111,
+ "episodes": [
+  {
+   "index": 0,
+   "tick": 1001,
+   "length": 1002,
+   "episode_return": -4240.902890002072,
+   "success": false
+  },
+  {
+   "index": 1,
+   "tick": 2003,
+   "length": 1002,
+   "episode_return": -4261.9601674740325,
+   "success": false
+  },
+  {
+   "index": 2,
+   "tick": 3005,
+   "length": 1002,
+   "episode_return": -4436.447289956385,
+   "success": false
+  },
+  {
+   "index": 3,
+   "tick": 4007,
+   "length": 1002,
+   "episode_return": -4143.093676747229,
+   "success": false
+  },
+  {
+   "index": 4,
+   "tick": 5009,
+   "length": 1002,
+   "episode_return": -4947.076913871023,
+   "success": false
+  },
+  {
+   "index": 5,
+   "tick": 6011,
+   "length": 1002,
+   "episode_return": -4449.231724870641,
+   "success": false
+  },
+  {
+   "index": 6,
+   "tick": 7013,
+   "length": 1002,
+   "episode_return": -4528.395320289672,
+   "success": false
+  },
+  {
+   "index": 7,
+   "tick": 8015,
+   "length": 1002,
+   "episode_return": -4474.485829441634,
+   "success": false
+  },
+  {
+   "index": 8,
+   "tick": 9017,
+   "length": 1002,
+   "episode_return": -3998.512274360787,
+   "success": false
+  },
+  {
+   "index": 9,
+   "tick": 10019,
+   "length": 1002,
+   "episode_return": -3715.0613145089724,
+   "success": false
+  },
+  {
+   "index": 10,
+   "tick": 11021,
+   "length": 1002,
+   "episode_return": -3569.3501048040084,
+   "success": false
+  },
+  {
+   "index": 11,
+   "tick": 11030,
+   "length": 9,
+   "episode_return": -0.2949778819094272,
+   "success": true
+  },
+  {
+   "index": 12,
+   "tick": 12032,
+   "length": 1002,
+   "episode_return": -3658.1028497223797,
+   "success": false
+  },
+  {
+   "index": 13,
+   "tick": 12319,
+   "length": 287,
+   "episode_return": -6.114974371629625,
+   "success": true
+  },
+  {
+   "index": 14,
+   "tick": 13321,
+   "length": 1002,
+   "episode_return": -3444.860263464148,
+   "success": false
+  },
+  {
+   "index": 15,
+   "tick": 13323,
+   "length": 2,
+   "episode_return": -0.05343181735132129,
+   "success": true
+  },
+  {
+   "index": 16,
+   "tick": 14325,
+   "length": 1002,
+   "episode_return": -3388.5315105553836,
+   "success": false
+  },
+  {
+   "index": 17,
+   "tick": 15327,
+   "length": 1002,
+   "episode_return": -3143.1095833764216,
+   "success": false
+  },
+  {
+   "index": 18,
+   "tick": 16329,
+   "length": 1002,
+   "episode_return": -1316.893487801212,
+   "success": false
+  },
+  {
+   "index": 19,
+   "tick": 16385,
+   "length": 56,
+   "episode_return": -3.2468282986033885,
+   "success": true
+  },
+  {
+   "index": 20,
+   "tick": 16514,
+   "length": 129,
+   "episode_return": -306.91256103116297,
+   "success": true
+  },
+  {
+   "index": 21,
+   "tick": 16694,
+   "length": 180,
+   "episode_return": -317.7610879287993,
+   "success": true
+  },
+  {
+   "index": 22,
+   "tick": 17002,
+   "length": 308,
+   "episode_return": -849.1658267248849,
+   "success": true
+  },
+  {
+   "index": 23,
+   "tick": 17006,
+   "length": 4,
+   "episode_return": -0.08376660076011212,
+   "success": true
+  },
+  {
+   "index": 24,
+   "tick": 17217,
+   "length": 211,
+   "episode_return": -561.5890507173793,
+   "success": true
+  },
+  {
+   "index": 25,
+   "tick": 17349,
+   "length": 132,
+   "episode_return": -298.0639431531684,
+   "success": true
+  },
+  {
+   "index": 26,
+   "tick": 17556,
+   "length": 207,
+   "episode_return": -566.0222853084387,
+   "success": true
+  },
+  {
+   "index": 27,
+   "tick": 17761,
+   "length": 205,
+   "episode_return": -568.129166478264,
+   "success": true
+  },
+  {
+   "index": 28,
+   "tick": 18763,
+   "length": 1002,
+   "episode_return": -555.8473456656011,
+   "success": false
+  },
+  {
+   "index": 29,
+   "tick": 19765,
+   "length": 1002,
+   "episode_return": -557.6554486418131,
+   "success": false
+  },
+  {
+   "index": 30,
+   "tick": 20767,
+   "length": 1002,
+   "episode_return": -310.7905815603398,
+   "success": false
+  },
+  {
+   "index": 31,
+   "tick": 21769,
+   "length": 1002,
+   "episode_return": -324.37094033773525,
+   "success": false
+  },
+  {
+   "index": 32,
+   "tick": 21885,
+   "length": 116,
+   "episode_return": -282.7363338215228,
+   "success": true
+  },
+  {
+   "index": 33,
+   "tick": 22887,
+   "length": 1002,
+   "episode_return": -306.6550504019662,
+   "success": false
+  },
+  {
+   "index": 34,
+   "tick": 23889,
+   "length": 1002,
+   "episode_return": -289.37608242737525,
+   "success": false
+  },
+  {
+   "index": 35,
+   "tick": 24891,
+   "length": 1002,
+   "episode_return": -278.76778059702997,
+   "success": false
+  },
+  {
+   "index": 36,
+   "tick": 25044,
+   "length": 153,
+   "episode_return": -588.1661640898222,
+   "success": true
+  },
+  {
+   "index": 37,
+   "tick": 26046,
+   "length": 1002,
+   "episode_return": -23.71447727632365,
+   "success": false
+  },
+  {
+   "index": 38,
+   "tick": 27048,
+   "length": 1002,
+   "episode_return": -332.26020850149285,
+   "success": false
+  },
+  {
+   "index": 39,
+   "tick": 28050,
+   "length": 1002,
+   "episode_return": -281.8222795445547,
+   "success": false
+  },
+  {
+   "index": 40,
+   "tick": 29052,
+   "length": 1002,
+   "episode_return": -321.2269440422972,
+   "success": false
+  },
+  {
+   "index": 41,
+   "tick": 30054,
+   "length": 1002,
+   "episode_return": -301.65441814100205,
+   "success": false
+  },
+  {
+   "index": 42,
+   "tick": 30215,
+   "length": 161,
+   "episode_return": -265.25731061228976,
+   "success": true
+  },
+  {
+   "index": 43,
+   "tick": 30350,
+   "length": 135,
+   "episode_return": -265.05132419550176,
+   "success": true
+  },
+  {
+   "index": 44,
+   "tick": 31352,
+   "length": 1002,
+   "episode_return": -329.34013403986233,
+   "success": false
+  },
+  {
+   "index": 45,
+   "tick": 31495,
+   "length": 143,
+   "episode_return": -302.3957186924918,
+   "success": true
+  },
+  {
+   "index": 46,
+   "tick": 32497,
+   "length": 1002,
+   "episode_return": -331.6588079535843,
+   "success": false
+  },
+  {
+   "index": 47,
+   "tick": 33499,
+   "length": 1002,
+   "episode_return": -308.32245220242925,
+   "success": false
+  },
+  {
+   "index": 48,
+   "tick": 33724,
+   "length": 225,
+   "episode_return": -563.688492816808,
+   "success": true
+  },
+  {
+   "index": 49,
+   "tick": 34726,
+   "length": 1002,
+   "episode_return": -328.1729164167315,
+   "success": false
+  },
+  {
+   "index": 50,
+   "tick": 34872,
+   "length": 146,
+   "episode_return": -306.8820843071035,
+   "success": true
+  },
+  {
+   "index": 51,
+   "tick": 35874,
+   "length": 1002,
+   "episode_return": -258.50875240632774,
+   "success": false
+  },
+  {
+   "index": 52,
+   "tick": 36001,
+   "length": 127,
+   "episode_return": -267.64356461636777,
+   "success": true
+  },
+  {
+   "index": 53,
+   "tick": 37003,
+   "length": 1002,
+   "episode_return": -13.606772996921592,
+   "success": false
+  },
+  {
+   "index": 54,
+   "tick": 37209,
+   "length": 206,
+   "episode_return": -419.1080388829678,
+   "success": true
+  },
+  {
+   "index": 55,
+   "tick": 38211,
+   "length": 1002,
+   "episode_return": -301.2064100938206,
+   "success": false
+  },
+  {
+   "index": 56,
+   "tick": 39213,
+   "length": 1002,
+   "episode_return": -307.6374510285956,
+   "success": false
+  },
+  {
+   "index": 57,
+   "tick": 39356,
+   "length": 143,
+   "episode_return": -301.1597380816504,
+   "success": true
+  },
+  {
+   "index": 58,
+   "tick": 40358,
+   "length": 1002,
+   "episode_return": -322.1052285521628,
+   "success": false
+  },
+  {
+   "index": 59,
+   "tick": 40501,
+   "length": 143,
+   "episode_return": -303.74483701595824,
+   "success": true
+  },
+  {
+   "index": 60,
+   "tick": 40661,
+   "length": 160,
+   "episode_return": -313.37765475612866,
+   "success": true
+  },
+  {
+   "index": 61,
+   "tick": 40794,
+   "length": 133,
+   "episode_return": -295.1932814476788,
+   "success": true
+  },
+  {
+   "index": 62,
+   "tick": 40845,
+   "length": 51,
+   "episode_return": -2.3702059515891354,
+   "success": true
+  },
+  {
+   "index": 63,
+   "tick": 41064,
+   "length": 219,
+   "episode_return": -535.8046393179615,
+   "success": true
+  },
+  {
+   "index": 64,
+   "tick": 42066,
+   "length": 1002,
+   "episode_return": -304.24921210346,
+   "success": false
+  },
+  {
+   "index": 65,
+   "tick": 43068,
+   "length": 1002,
+   "episode_return": -312.24170522508655,
+   "success": false
+  },
+  {
+   "index": 66,
+   "tick": 44070,
+   "length": 1002,
+   "episode_return": -453.32028280240917,
+   "success": false
+  },
+  {
+   "index": 67,
+   "tick": 45072,
+   "length": 1002,
+   "episode_return": -288.55037502896454,
+   "success": false
+  },
+  {
+   "index": 68,
+   "tick": 46074,
+   "length": 1002,
+   "episode_return": -332.6610790859377,
+   "success": false
+  },
+  {
+   "index": 69,
+   "tick": 47076,
+   "length": 1002,
+   "episode_return": -320.4276082046681,
+   "success": false
+  },
+  {
+   "index": 70,
+   "tick": 48078,
+   "length": 1002,
+   "episode_return": -493.01708561983304,
+   "success": false
+  },
+  {
+   "index": 71,
+   "tick": 48387,
+   "length": 309,
+   "episode_return": -280.8871237341292,
+   "success": true
+  },
+  {
+   "index": 72,
+   "tick": 48445,
+   "length": 58,
+   "episode_return": -1.223462046760514,
+   "success": true
+  },
+  {
+   "index": 73,
+   "tick": 48669,
+   "length": 224,
+   "episode_return": -303.35606185230927,
+   "success": true
+  },
+  {
+   "index": 74,
+   "tick": 48692,
+   "length": 23,
+   "episode_return": -0.29972652408958433,
+   "success": true
+  },
+  {
+   "index": 75,
+   "tick": 48937,
+   "length": 245,
+   "episode_return": -480.05379108532645,
+   "success": true
+  },
+  {
+   "index": 76,
+   "tick": 49163,
+   "length": 226,
+   "episode_return": -303.9145983337953,
+   "success": true
+  },
+  {
+   "index": 77,
+   "tick": 49374,
+   "length": 211,
+   "episode_return": -252.25906733673116,
+   "success": true
+  },
+  {
+   "index": 78,
+   "tick": 49589,
+   "length": 215,
+   "episode_return": -273.7375052908385,
+   "success": true
+  },
+  {
+   "index": 79,
+   "tick": 49809,
+   "length": 220,
+   "episode_return": -292.8492700331934,
+   "success": true
+  },
+  {
+   "index": 80,
+   "tick": 50077,
+   "length": 268,
+   "episode_return": -322.9873197603352,
+   "success": true
+  },
+  {
+   "index": 81,
+   "tick": 50239,
+   "length": 162,
+   "episode_return": -310.16339146313,
+   "success": true
+  },
+  {
+   "index": 82,
+   "tick": 50257,
+   "length": 18,
+   "episode_return": -0.17262797911927863,
+   "success": true
+  },
+  {
+   "index": 83,
+   "tick": 50528,
+   "length": 271,
+   "episode_return": -323.9127369811769,
+   "success": true
+  },
+  {
+   "index": 84,
+   "tick": 50742,
+   "length": 214,
+   "episode_return": -289.48279321424764,
+   "success": true
+  },
+  {
+   "index": 85,
+   "tick": 50876,
+   "length": 134,
+   "episode_return": -289.62221643805196,
+   "success": true
+  },
+  {
+   "index": 86,
+   "tick": 51026,
+   "length": 150,
+   "episode_return": -309.528235362829,
+   "success": true
+  },
+  {
+   "index": 87,
+   "tick": 51289,
+   "length": 263,
+   "episode_return": -314.72954607245475,
+   "success": true
+  },
+  {
+   "index": 88,
+   "tick": 51479,
+   "length": 190,
+   "episode_return": -448.6191842930652,
+   "success": true
+  },
+  {
+   "index": 89,
+   "tick": 51732,
+   "length": 253,
+   "episode_return": -467.22359176958173,
+   "success": true
+  },
+  {
+   "index": 90,
+   "tick": 52734,
+   "length": 1002,
+   "episode_return": -301.6959704589421,
+   "success": false
+  },
+  {
+   "index": 91,
+   "tick": 53093,
+   "length": 359,
+   "episode_return": -288.5532949664741,
+   "success": true
+  },
+  {
+   "index": 92,
+   "tick": 54095,
+   "length": 1002,
+   "episode_return": -457.11127140145265,
+   "success": false
+  },
+  {
+   "index": 93,
+   "tick": 55097,
+   "length": 1002,
+   "episode_return": -442.2138466050522,
+   "success": false
+  },
+  {
+   "index": 94,
+   "tick": 56099,
+   "length": 1002,
+   "episode_return": -260.82273891426723,
+   "success": false
+  },
+  {
+   "index": 95,
+   "tick": 57101,
+   "length": 1002,
+   "episode_return": -280.54973645771963,
+   "success": false
+  },
+  {
+   "index": 96,
+   "tick": 57391,
+   "length": 290,
+   "episode_return": -312.0868033590652,
+   "success": true
+  },
+  {
+   "index": 97,
+   "tick": 58393,
+   "length": 1002,
+   "episode_return": -458.6366855515692,
+   "success": false
+  },
+  {
+   "index": 98,
+   "tick": 58875,
+   "length": 482,
+   "episode_return": -313.13144211316427,
+   "success": true
+  },
+  {
+   "index": 99,
+   "tick": 59407,
+   "length": 532,
+   "episode_return": -246.79247827685492,
+   "success": true
+  },
+  {
+   "index": 100,
+   "tick": 59682,
+   "length": 275,
+   "episode_return": -4.516601776351617,
+   "success": true
+  },
+  {
+   "index": 101,
+   "tick": 60684,
+   "length": 1002,
+   "episode_return": -285.0943374557056,
+   "success": false
+  },
+  {
+   "index": 102,
+   "tick": 61686,
+   "length": 1002,
+   "episode_return": -255.51288753922483,
+   "success": false
+  },
+  {
+   "index": 103,
+   "tick": 62688,
+   "length": 1002,
+   "episode_return": -323.21327891118693,
+   "success": false
+  },
+  {
+   "index": 104,
+   "tick": 63690,
+   "length": 1002,
+   "episode_return": -292.9685505115898,
+   "success": false
+  },
+  {
+   "index": 105,
+   "tick": 64692,
+   "length": 1002,
+   "episode_return": -463.23920207701167,
+   "success": false
+  },
+  {
+   "index": 106,
+   "tick": 65694,
+   "length": 1002,
+   "episode_return": -10.420714733798222,
+   "success": false
+  },
+  {
+   "index": 107,
+   "tick": 66696,
+   "length": 1002,
+   "episode_return": -9.791058806488742,
+   "success": false
+  },
+  {
+   "index": 108,
+   "tick": 67442,
+   "length": 746,
+   "episode_return": -423.58817969293176,
+   "success": true
+  },
+  {
+   "index": 109,
+   "tick": 67639,
+   "length": 197,
+   "episode_return": -301.49429888344116,
+   "success": true
+  },
+  {
+   "index": 110,
+   "tick": 68641,
+   "length": 1002,
+   "episode_return": -271.92052231146664,
+   "success": false
+  },
+  {
+   "index": 111,
+   "tick": 69643,
+   "length": 1002,
+   "episode_return": -265.2285675905656,
+   "success": false
+  },
+  {
+   "index": 112,
+   "tick": 70645,
+   "length": 1002,
+   "episode_return": -264.10448651900845,
+   "success": false
+  },
+  {
+   "index": 113,
+   "tick": 71647,
+   "length": 1002,
+   "episode_return": -299.3067061407888,
+   "success": false
+  },
+  {
+   "index": 114,
+   "tick": 72649,
+   "length": 1002,
+   "episode_return": -434.0370439531074,
+   "success": false
+  },
+  {
+   "index": 115,
+   "tick": 73651,
+   "length": 1002,
+   "episode_return": -283.11563938156496,
+   "success": false
+  },
+  {
+   "index": 116,
+   "tick": 74653,
+   "length": 1002,
+   "episode_return": -9.71789349304829,
+   "success": false
+  },
+  {
+   "index": 117,
+   "tick": 75464,
+   "length": 811,
+   "episode_return": -426.40876933682193,
+   "success": true
+  },
+  {
+   "index": 118,
+   "tick": 76420,
+   "length": 956,
+   "episode_return": -306.59691836849976,
+   "success": true
+  },
+  {
+   "index": 119,
+   "tick": 77422,
+   "length": 1002,
+   "episode_return": -455.0204619732323,
+   "success": false
+  },
+  {
+   "index": 120,
+   "tick": 78029,
+   "length": 607,
+   "episode_return": -248.90348482163503,
+   "success": true
+  },
+  {
+   "index": 121,
+   "tick": 78763,
+   "length": 734,
+   "episode_return": -479.43509445840385,
+   "success": true
+  },
+  {
+   "index": 122,
+   "tick": 79206,
+   "length": 443,
+   "episode_return": -295.41037032162745,
+   "success": true
+  },
+  {
+   "index": 123,
+   "tick": 79549,
+   "length": 343,
+   "episode_return": -296.3640473212156,
+   "success": true
+  },
+  {
+   "index": 124,
+   "tick": 80551,
+   "length": 1002,
+   "episode_return": -298.1207518370196,
+   "success": false
+  },
+  {
+   "index": 125,
+   "tick": 80933,
+   "length": 382,
+   "episode_return": -320.5237887162404,
+   "success": true
+  },
+  {
+   "index": 126,
+   "tick": 81935,
+   "length": 1002,
+   "episode_return": -11.292266139593274,
+   "success": false
+  },
+  {
+   "index": 127,
+   "tick": 82146,
+   "length": 211,
+   "episode_return": -255.6669695116346,
+   "success": true
+  },
+  {
+   "index": 128,
+   "tick": 82917,
+   "length": 771,
+   "episode_return": -426.49536258112266,
+   "success": true
+  },
+  {
+   "index": 129,
+   "tick": 83121,
+   "length": 204,
+   "episode_return": -282.50666066527214,
+   "success": true
+  },
+  {
+   "index": 130,
+   "tick": 83351,
+   "length": 230,
+   "episode_return": -2.1956845650335617,
+   "success": true
+  },
+  {
+   "index": 131,
+   "tick": 83570,
+   "length": 219,
+   "episode_return": -299.814034242404,
+   "success": true
+  },
+  {
+   "index": 132,
+   "tick": 83730,
+   "length": 160,
+   "episode_return": -264.28318037282907,
+   "success": true
+  },
+  {
+   "index": 133,
+   "tick": 83937,
+   "length": 207,
+   "episode_return": -499.5683173165795,
+   "success": true
+  },
+  {
+   "index": 134,
+   "tick": 84126,
+   "length": 189,
+   "episode_return": -289.6881412347404,
+   "success": true
+  },
+  {
+   "index": 135,
+   "tick": 84304,
+   "length": 178,
+   "episode_return": -246.889565038952,
+   "success": true
+  },
+  {
+   "index": 136,
+   "tick": 84630,
+   "length": 326,
+   "episode_return": -308.90209620098204,
+   "success": true
+  },
+  {
+   "index": 137,
+   "tick": 84922,
+   "length": 292,
+   "episode_return": -316.39773142952487,
+   "success": true
+  },
+  {
+   "index": 138,
+   "tick": 85211,
+   "length": 289,
+   "episode_return": -437.2030753468001,
+   "success": true
+  },
+  {
+   "index": 139,
+   "tick": 85431,
+   "length": 220,
+   "episode_return": -241.06971220938146,
+   "success": true
+  },
+  {
+   "index": 140,
+   "tick": 85497,
+   "length": 66,
+   "episode_return": -1.3292469625769292,
+   "success": true
+  },
+  {
+   "index": 141,
+   "tick": 85664,
+   "length": 167,
+   "episode_return": -307.4848199523737,
+   "success": true
+  },
+  {
+   "index": 142,
+   "tick": 85862,
+   "length": 198,
+   "episode_return": -443.8742259600303,
+   "success": true
+  },
+  {
+   "index": 143,
+   "tick": 86028,
+   "length": 166,
+   "episode_return": -278.7352954483405,
+   "success": true
+  },
+  {
+   "index": 144,
+   "tick": 86192,
+   "length": 164,
+   "episode_return": -301.19434396057727,
+   "success": true
+  },
+  {
+   "index": 145,
+   "tick": 86405,
+   "length": 213,
+   "episode_return": -255.67012841753723,
+   "success": true
+  },
+  {
+   "index": 146,
+   "tick": 86614,
+   "length": 209,
+   "episode_return": -442.78325719693606,
+   "success": true
+  },
+  {
+   "index": 147,
+   "tick": 86767,
+   "length": 153,
+   "episode_return": -304.3888044015881,
+   "success": true
+  },
+  {
+   "index": 148,
+   "tick": 87006,
+   "length": 239,
+   "episode_return": -308.9825269394708,
+   "success": true
+  },
+  {
+   "index": 149,
+   "tick": 87201,
+   "length": 195,
+   "episode_return": -425.3964881606237,
+   "success": true
+  },
+  {
+   "index": 150,
+   "tick": 87404,
+   "length": 203,
+   "episode_return": -295.74326922156314,
+   "success": true
+  },
+  {
+   "index": 151,
+   "tick": 87509,
+   "length": 105,
+   "episode_return": -3.0183345232544054,
+   "success": true
+  },
+  {
+   "index": 152,
+   "tick": 87612,
+   "length": 103,
+   "episode_return": -5.1466702638683515,
+   "success": true
+  },
+  {
+   "index": 153,
+   "tick": 87838,
+   "length": 226,
+   "episode_return": -425.94545313400477,
+   "success": true
+  },
+  {
+   "index": 154,
+   "tick": 87977,
+   "length": 139,
+   "episode_return": -260.839426999044,
+   "success": true
+  },
+  {
+   "index": 155,
+   "tick": 88210,
+   "length": 233,
+   "episode_return": -312.74177130440546,
+   "success": true
+  },
+  {
+   "index": 156,
+   "tick": 88393,
+   "length": 183,
+   "episode_return": -311.4488814011528,
+   "success": true
+  },
+  {
+   "index": 157,
+   "tick": 88526,
+   "length": 133,
+   "episode_return": -9.96733414223038,
+   "success": true
+  },
+  {
+   "index": 158,
+   "tick": 88699,
+   "length": 173,
+   "episode_return": -305.08621129409653,
+   "success": true
+  },
+  {
+   "index": 159,
+   "tick": 88867,
+   "length": 168,
+   "episode_return": -425.9868160266407,
+   "success": true
+  },
+  {
+   "index": 160,
+   "tick": 89043,
+   "length": 176,
+   "episode_return": -277.6152460219326,
+   "success": true
+  },
+  {
+   "index": 161,
+   "tick": 89217,
+   "length": 174,
+   "episode_return": -399.1765727956628,
+   "success": true
+  },
+  {
+   "index": 162,
+   "tick": 89412,
+   "length": 195,
+   "episode_return": -307.3982010232658,
+   "success": true
+  },
+  {
+   "index": 163,
+   "tick": 89610,
+   "length": 198,
+   "episode_return": -310.1546259790832,
+   "success": true
+  },
+  {
+   "index": 164,
+   "tick": 89812,
+   "length": 202,
+   "episode_return": -428.52996851957573,
+   "success": true
+  },
+  {
+   "index": 165,
+   "tick": 90011,
+   "length": 199,
+   "episode_return": -295.00170123484065,
+   "success": true
+  },
+  {
+   "index": 166,
+   "tick": 90158,
+   "length": 147,
+   "episode_return": -272.0961439178322,
+   "success": true
+  },
+  {
+   "index": 167,
+   "tick": 90357,
+   "length": 199,
+   "episode_return": -298.6389120444815,
+   "success": true
+  },
+  {
+   "index": 168,
+   "tick": 90561,
+   "length": 204,
+   "episode_return": -294.13048238074555,
+   "success": true
+  },
+  {
+   "index": 169,
+   "tick": 90698,
+   "length": 137,
+   "episode_return": -268.36060274203646,
+   "success": true
+  },
+  {
+   "index": 170,
+   "tick": 90860,
+   "length": 162,
+   "episode_return": -265.1856990656598,
+   "success": true
+  },
+  {
+   "index": 171,
+   "tick": 91044,
+   "length": 184,
+   "episode_return": -272.53209990597185,
+   "success": true
+  },
+  {
+   "index": 172,
+   "tick": 91045,
+   "length": 1,
+   "episode_return": -0.0008102310442913162,
+   "success": true
+  },
+  {
+   "index": 173,
+   "tick": 91061,
+   "length": 16,
+   "episode_return": -0.14417601935831548,
+   "success": true
+  },
+  {
+   "index": 174,
+   "tick": 91250,
+   "length": 189,
+   "episode_return": -286.3038337637093,
+   "success": true
+  },
+  {
+   "index": 175,
+   "tick": 91438,
+   "length": 188,
+   "episode_return": -298.27911315516417,
+   "success": true
+  },
+  {
+   "index": 176,
+   "tick": 91439,
+   "length": 1,
+   "episode_return": -0.012243766705513897,
+   "success": true
+  },
+  {
+   "index": 177,
+   "tick": 91597,
+   "length": 158,
+   "episode_return": -261.3712672517616,
+   "success": true
+  },
+  {
+   "index": 178,
+   "tick": 91824,
+   "length": 227,
+   "episode_return": -310.52345624787824,
+   "success": true
+  },
+  {
+   "index": 179,
+   "tick": 91827,
+   "length": 3,
+   "episode_return": -0.0841253540871792,
+   "success": true
+  },
+  {
+   "index": 180,
+   "tick": 92083,
+   "length": 256,
+   "episode_return": -265.30790363259376,
+   "success": true
+  },
+  {
+   "index": 181,
+   "tick": 92261,
+   "length": 178,
+   "episode_return": -259.07099458304214,
+   "success": true
+  },
+  {
+   "index": 182,
+   "tick": 92496,
+   "length": 235,
+   "episode_return": -429.82599078619495,
+   "success": true
+  },
+  {
+   "index": 183,
+   "tick": 92664,
+   "length": 168,
+   "episode_return": -256.2791370861323,
+   "success": true
+  },
+  {
+   "index": 184,
+   "tick": 92929,
+   "length": 265,
+   "episode_return": -4.011496735222037,
+   "success": true
+  },
+  {
+   "index": 185,
+   "tick": 93122,
+   "length": 193,
+   "episode_return": -311.7155506431125,
+   "success": true
+  },
+  {
+   "index": 186,
+   "tick": 93293,
+   "length": 171,
+   "episode_return": -276.5350728607756,
+   "success": true
+  },
+  {
+   "index": 187,
+   "tick": 93350,
+   "length": 57,
+   "episode_return": -1.31186512181953,
+   "success": true
+  },
+  {
+   "index": 188,
+   "tick": 93519,
+   "length": 169,
+   "episode_return": -259.81226973541504,
+   "success": true
+  },
+  {
+   "index": 189,
+   "tick": 93673,
+   "length": 154,
+   "episode_return": -295.1166616482578,
+   "success": true
+  },
+  {
+   "index": 190,
+   "tick": 93888,
+   "length": 215,
+   "episode_return": -310.35832222190254,
+   "success": true
+  },
+  {
+   "index": 191,
+   "tick": 94184,
+   "length": 296,
+   "episode_return": -268.5934667236477,
+   "success": true
+  },
+  {
+   "index": 192,
+   "tick": 94361,
+   "length": 177,
+   "episode_return": -275.1971434187089,
+   "success": true
+  },
+  {
+   "index": 193,
+   "tick": 94560,
+   "length": 199,
+   "episode_return": -311.98858529455,
+   "success": true
+  },
+  {
+   "index": 194,
+   "tick": 94750,
+   "length": 190,
+   "episode_return": -287.6725331189511,
+   "success": true
+  },
+  {
+   "index": 195,
+   "tick": 94820,
+   "length": 70,
+   "episode_return": -0.6257053460936909,
+   "success": true
+  },
+  {
+   "index": 196,
+   "tick": 95043,
+   "length": 223,
+   "episode_return": -316.21133271648927,
+   "success": true
+  },
+  {
+   "index": 197,
+   "tick": 95233,
+   "length": 190,
+   "episode_return": -312.52093921673764,
+   "success": true
+  },
+  {
+   "index": 198,
+   "tick": 95363,
+   "length": 130,
+   "episode_return": -270.70462382423256,
+   "success": true
+  },
+  {
+   "index": 199,
+   "tick": 95537,
+   "length": 174,
+   "episode_return": -291.2362740114091,
+   "success": true
+  },
+  {
+   "index": 200,
+   "tick": 95723,
+   "length": 186,
+   "episode_return": -412.54843151510585,
+   "success": true
+  },
+  {
+   "index": 201,
+   "tick": 95908,
+   "length": 185,
+   "episode_return": -308.3301670619938,
+   "success": true
+  },
+  {
+   "index": 202,
+   "tick": 96157,
+   "length": 249,
+   "episode_return": -298.38045625363486,
+   "success": true
+  },
+  {
+   "index": 203,
+   "tick": 96322,
+   "length": 165,
+   "episode_return": -301.51176678318996,
+   "success": true
+  },
+  {
+   "index": 204,
+   "tick": 96547,
+   "length": 225,
+   "episode_return": -313.63081892948657,
+   "success": true
+  },
+  {
+   "index": 205,
+   "tick": 96753,
+   "length": 206,
+   "episode_return": -431.9409625161839,
+   "success": true
+  },
+  {
+   "index": 206,
+   "tick": 96958,
+   "length": 205,
+   "episode_return": -315.86106490330855,
+   "success": true
+  },
+  {
+   "index": 207,
+   "tick": 97182,
+   "length": 224,
+   "episode_return": -431.5381535856666,
+   "success": true
+  },
+  {
+   "index": 208,
+   "tick": 97365,
+   "length": 183,
+   "episode_return": -408.4285835697167,
+   "success": true
+  },
+  {
+   "index": 209,
+   "tick": 97542,
+   "length": 177,
+   "episode_return": -262.877404973941,
+   "success": true
+  },
+  {
+   "index": 210,
+   "tick": 97715,
+   "length": 173,
+   "episode_return": -301.49034840539287,
+   "success": true
+  },
+  {
+   "index": 211,
+   "tick": 97812,
+   "length": 97,
+   "episode_return": -6.009035859512186,
+   "success": true
+  },
+  {
+   "index": 212,
+   "tick": 97992,
+   "length": 180,
+   "episode_return": -298.6641378227368,
+   "success": true
+  },
+  {
+   "index": 213,
+   "tick": 98150,
+   "length": 158,
+   "episode_return": -290.01103430652387,
+   "success": true
+  },
+  {
+   "index": 214,
+   "tick": 98182,
+   "length": 32,
+   "episode_return": -0.5955416892589981,
+   "success": true
+  },
+  {
+   "index": 215,
+   "tick": 98338,
+   "length": 156,
+   "episode_return": -292.88942289740356,
+   "success": true
+  },
+  {
+   "index": 216,
+   "tick": 98398,
+   "length": 60,
+   "episode_return": -0.5772130401614943,
+   "success": true
+  },
+  {
+   "index": 217,
+   "tick": 98573,
+   "length": 175,
+   "episode_return": -307.18972453751314,
+   "success": true
+  },
+  {
+   "index": 218,
+   "tick": 98726,
+   "length": 153,
+   "episode_return": -253.5385959184032,
+   "success": true
+  },
+  {
+   "index": 219,
+   "tick": 98948,
+   "length": 222,
+   "episode_return": -446.533731662952,
+   "success": true
+  },
+  {
+   "index": 220,
+   "tick": 99088,
+   "length": 140,
+   "episode_return": -249.43971274657136,
+   "success": true
+  },
+  {
+   "index": 221,
+   "tick": 99169,
+   "length": 81,
+   "episode_return": -3.86996474146537,
+   "success": true
+  },
+  {
+   "index": 222,
+   "tick": 99330,
+   "length": 161,
+   "episode_return": -293.8305573052168,
+   "success": true
+  },
+  {
+   "index": 223,
+   "tick": 99410,
+   "length": 80,
+   "episode_return": -3.937808520844136,
+   "success": true
+  },
+  {
+   "index": 224,
+   "tick": 99556,
+   "length": 146,
+   "episode_return": -253.7803401240325,
+   "success": true
+  },
+  {
+   "index": 225,
+   "tick": 99691,
+   "length": 135,
+   "episode_return": -262.2377699762939,
+   "success": true
+  },
+  {
+   "index": 226,
+   "tick": 99828,
+   "length": 137,
+   "episode_return": -257.38250448225557,
+   "success": true
+  },
+  {
+   "index": 227,
+   "tick": 99985,
+   "length": 157,
+   "episode_return": -297.9672552577884,
+   "success": true
+  }
+ ],
+ "learning_starts": 5000
+}
