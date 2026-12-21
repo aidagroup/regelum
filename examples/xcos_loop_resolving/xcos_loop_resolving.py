@@ -1,38 +1,36 @@
 """Reproduce the Scilab/Xcos algebraic-loop example with Regelum phases.
 
-Companion screenshots:
-- scilab_algebraic_loop.png: literal feedback diagram rejected by Xcos.
-- scilab_resolved.png: Xcos repair with an explicit fixed-delay block.
+The literal block diagram (``Constant``, ``Sum``, ``Gain``, ``Trash``) is tried
+as one phase and rejected by C1 because ``Sum`` and ``Gain`` read each other's
+current state.  Splitting it into two phases, ``sum`` then ``gain``, breaks the
+loop with a one-tick delay; the result is the phase schedule Xcos obtains with
+an explicit delay block.
+
+Steps (the sections of this file and of the documentation page):
+
+1. The Xcos diagram             - Constant, Sum, Gain, Trash
+2. Why it is rejected (the algebraic loop) - build_literal_system
+3. Resolution with phases       - build_system
+4. Result compared with Scilab  - Options, main
 """
 
 from __future__ import annotations
 
-import argparse
-import sys
-from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
-from matplotlib.axes import Axes
-from matplotlib.figure import Figure
-
 import regelum as rg
+from examples.utils import cli, console
+from examples.xcos_loop_resolving import figures
 
-if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-from examples.utils import figstyle
-
-DEFAULT_TICKS = 10
-DEFAULT_OUTPUT = Path("docs/assets/examples/xcos_loop_resolving/xcos_loop_resolving.svg")
-LoopSample = tuple[int, float, float, float]
-
-
-def _trim_yticks(ax: Axes) -> None:
-    low, high = ax.get_ylim()
-    ax.set_yticks([tick for tick in ax.get_yticks() if low <= tick <= high])
+# ---------------------------------------------------------------------------
+# 1. The Xcos diagram
+# ---------------------------------------------------------------------------
 
 
 class Constant(rg.Node):
+    """Publishes the constant input of the sum block."""
+
     constant: float = 1.0
 
     class State(rg.NodeState):
@@ -43,6 +41,8 @@ class Constant(rg.Node):
 
 
 class Sum(rg.Node):
+    """Adds the constant and the fed-back gain output."""
+
     class State(rg.NodeState):
         total: float = rg.var(init=0.0)
 
@@ -55,6 +55,8 @@ class Sum(rg.Node):
 
 
 class Gain(rg.Node):
+    """Multiplies the sum by the gain -1."""
+
     gain: float = -1.0
 
     class State(rg.NodeState):
@@ -65,6 +67,8 @@ class Gain(rg.Node):
 
 
 class Trash(rg.Node):
+    """Records the last gain output and appends it to the sample list."""
+
     class State(rg.NodeState):
         last: float = rg.var(init=0.0)
         samples: list[float] = rg.var(init=list)
@@ -77,7 +81,32 @@ class Trash(rg.Node):
         return self.State(last=value, samples=samples + [value])
 
 
+# ---------------------------------------------------------------------------
+# 2. Why it is rejected (the algebraic loop)
+# ---------------------------------------------------------------------------
+
+
+def build_literal_system() -> rg.PhasedReactiveSystem:
+    """Put all four blocks in one phase; C1 rejects the resulting cycle."""
+    return rg.PhasedReactiveSystem(
+        phases=[
+            rg.Phase(
+                "literal-loop",
+                nodes=(Constant(), Sum(), Gain(), Trash()),
+                transitions=(rg.Goto(rg.terminate),),
+                is_initial=True,
+            )
+        ],
+    )
+
+
+# ---------------------------------------------------------------------------
+# 3. Resolution with phases
+# ---------------------------------------------------------------------------
+
+
 def build_system() -> rg.PhasedReactiveSystem:
+    """Split the loop into a ``sum`` phase followed by a ``gain`` phase."""
     return rg.PhasedReactiveSystem(
         phases=[
             rg.Phase(
@@ -95,68 +124,46 @@ def build_system() -> rg.PhasedReactiveSystem:
     )
 
 
-def draw(system: rg.PhasedReactiveSystem, samples: Sequence[LoopSample]) -> Figure:
-    """Phase graph and the tick signals of the phase-scheduled loop."""
-    th = figstyle.theme()
-    ticks = [sample[0] for sample in samples]
-    sums = [sample[1] for sample in samples]
-    gains = [sample[2] for sample in samples]
-    trashes = [sample[3] for sample in samples]
+# ---------------------------------------------------------------------------
+# 4. Result compared with Scilab
+# ---------------------------------------------------------------------------
 
-    board = figstyle.storyboard(system, side="left", plot_height=3.4)
-    sum_ax, trash_ax = board.plots.subplots(2, 1, sharex=True)
-    sum_ax.plot(ticks, sums, color=th.series[0], label="Sum.total")
-    sum_ax.plot(ticks, gains, color=th.series[6], label="Gain.output")
-    figstyle.title(sum_ax, "Sum and gain", unit="signal value")
-    figstyle.legend(sum_ax)
-    sum_ax.set_ylim(-1.1, 1.1)
-    _trim_yticks(sum_ax)
 
-    trash_ax.plot(ticks, trashes, color=th.series[2])
-    figstyle.title(trash_ax, "Recorded gain output", unit="signal value")
-    trash_ax.set_ylim(-1.1, 1.1)
-    _trim_yticks(trash_ax)
-    trash_ax.set_xlabel("tick")
-    trash_ax.set_xlim(ticks[0], ticks[-1])
-    return board.fig
+@dataclass(frozen=True)
+class Options:
+    """Run the Scilab/Xcos algebraic-loop example."""
+
+    ticks: int = 10
+    """Number of ticks."""
+    output_dir: Path = Path("docs/assets/examples/xcos_loop_resolving")
+    """Where the result figure and the structure graph are written."""
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run the Scilab algebraic-loop example.")
-    parser.add_argument("--ticks", type=int, default=DEFAULT_TICKS)
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    args = parser.parse_args()
-
+    options = cli.parse(Options)
     print("=== literal diagram ===")
     try:
-        rg.PhasedReactiveSystem(
-            phases=[
-                rg.Phase(
-                    "literal-loop",
-                    nodes=(Constant(), Sum(), Gain(), Trash()),
-                    transitions=(rg.Goto(rg.terminate),),
-                    is_initial=True,
-                )
-            ],
-        )
+        build_literal_system()
     except rg.CompileError as exc:
         for issue in exc.report.issues:
             print(f"{issue.location}: {issue.message}")
+    else:
+        raise RuntimeError("Expected C1 violation for the literal loop.")
 
     print("\n=== phase-scheduled feedback ===")
     system = build_system()
-    report = system.compile_report
-    print(f"compile ok = {report.ok}, verified = {report.verified}")
-    samples: list[LoopSample] = []
-    for tick in range(1, max(args.ticks, 5) + 1):
+    console.print_compile_summary(system)
+    samples: list[tuple[int, float, float, float]] = []
+    for tick in range(1, options.ticks + 1):
         system.step()
-        s = system.snapshot()
-        samples.append((tick, s["Sum.total"], s["Gain.output"], s["Trash.last"]))
+        state = system.snapshot()
+        samples.append((tick, state["Sum.total"], state["Gain.output"], state["Trash.last"]))
         if tick <= 5:
             print(
-                f"tick {tick}: sum={s['Sum.total']}, gain={s['Gain.output']}, trash={s['Trash.last']}"
+                f"tick {tick}: sum={state['Sum.total']}, "
+                f"gain={state['Gain.output']}, trash={state['Trash.last']}"
             )
-    figstyle.save(lambda: draw(system, samples[: args.ticks]), args.output)
+    figures.save_all(system, samples, options.output_dir)
 
 
 if __name__ == "__main__":
