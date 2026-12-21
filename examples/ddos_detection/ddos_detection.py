@@ -576,9 +576,9 @@ def print_result(
     open_loop: RunResult,
     trace_report: Any,
     trace_diff: float,
-    written: list[Path],
+    output_dir: Path,
 ) -> None:
-    """Print the detection metrics, replay check and written figure paths."""
+    """Print the detection metrics, the replay check and the figure path."""
     print()
     print(format_summary(closed, open_loop))
     print()
@@ -586,7 +586,7 @@ def print_result(
         f"trace-driven compile_ok = {trace_report.ok}, verified = "
         f"{trace_report.verified}, max feature replay error = {trace_diff:.3e}"
     )
-    print("figures written: " + ", ".join(str(path) for path in written))
+    print(f"figure = {output_dir / 'ddos_detection.svg'}")
 
 
 @dataclass(frozen=True)
@@ -627,14 +627,14 @@ def main() -> None:
     )
     open_loop = run(open_system, options.steps)
     trace_report, trace_diff = replay_trace(closed, detectors, options.steps)
-    written = figures.save_all(
+    figures.save_all(
         closed_system,
         closed,
         open_loop,
         options.output_dir,
         n_ap=detectors.n_ap,
     )
-    print_result(closed, open_loop, trace_report, trace_diff, written)
+    print_result(closed, open_loop, trace_report, trace_diff, options.output_dir)
 
 
 if __name__ == "__main__":

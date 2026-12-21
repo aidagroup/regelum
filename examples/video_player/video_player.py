@@ -27,12 +27,10 @@ from examples.video_player import figures
 # ---------------------------------------------------------------------------
 # 1. Network
 # ---------------------------------------------------------------------------
-HIGH_BANDWIDTH_KBPS = 2400.0
-"""Fast link of the schedule, kbps."""
-MEDIUM_BANDWIDTH_KBPS = 1100.0
-"""Partly recovered link, kbps."""
-SLOW_BANDWIDTH_KBPS = 600.0
-"""Slow link in the middle of the run, kbps."""
+HIGH_BANDWIDTH_KBPS = 2400.0  # kbps, fast link of the schedule
+MEDIUM_BANDWIDTH_KBPS = 1100.0  # kbps, partly recovered link
+SLOW_BANDWIDTH_KBPS = 600.0  # kbps, slow link in the middle of the run
+DEFAULT_STEPS = 30  # ticks of the default run, one pass over the schedule
 
 
 class Network(rg.Node):
@@ -64,10 +62,8 @@ class Network(rg.Node):
 # ---------------------------------------------------------------------------
 # 2. Buffer
 # ---------------------------------------------------------------------------
-TICK_DT_SECONDS = 1.0
-"""Length of one tick, seconds."""
-INITIAL_BUFFER_SECONDS = 10.0
-"""Initial playback buffer, seconds of video."""
+TICK_DT_SECONDS = 1.0  # s, length of one tick
+INITIAL_BUFFER_SECONDS = 10.0  # s of video, initial playback buffer
 
 
 class Decoder(rg.Node):
@@ -108,12 +104,9 @@ class MediaSession(rg.Node):
 # ---------------------------------------------------------------------------
 # 3. Bitrate controller
 # ---------------------------------------------------------------------------
-BITRATE_LADDER_KBPS = (240, 480, 720, 1080, 2160)
-"""Offered video bitrates, kbps, from low to high."""
-TOP_BITRATE_KBPS = BITRATE_LADDER_KBPS[-1]
-"""Initial target bitrate, kbps."""
-STALL_HORIZON_SECONDS = 4.0
-"""Buffer drain time that triggers a quality drop, seconds."""
+BITRATE_LADDER_KBPS = (240, 480, 720, 1080, 2160)  # kbps, offered bitrates, low to high
+TOP_BITRATE_KBPS = BITRATE_LADDER_KBPS[-1]  # kbps, initial target bitrate
+STALL_HORIZON_SECONDS = 4.0  # s, buffer drain time that triggers a quality drop
 
 
 class QualityPolicy(rg.Node):
@@ -162,6 +155,8 @@ class BitrateController(rg.Node):
 # ---------------------------------------------------------------------------
 # 4. Logging
 # ---------------------------------------------------------------------------
+
+
 class Logger(rg.Node):
     """Appends a per-tick record so the trajectory is visible after the run."""
 
@@ -234,14 +229,14 @@ def build_system() -> rg.PhasedReactiveSystem:
     )
 
 
-def run(system: rg.PhasedReactiveSystem, steps: int = 30) -> list[Logger.Sample]:
+def run(system: rg.PhasedReactiveSystem, steps: int = DEFAULT_STEPS) -> list[Logger.Sample]:
     """Run the player for ``steps`` ticks and return the logged samples."""
     system.run(steps)
     return cast(list[Logger.Sample], system.read(Logger.State.history))
 
 
-def print_result(history: list[Logger.Sample], written: list[Path]) -> None:
-    """Print one row per tick and the written figure paths."""
+def print_result(history: list[Logger.Sample], output_dir: Path) -> None:
+    """Print one row per tick and the figure path."""
     print()
     print("tick | bw(kbps) | bitrate | buffer(s) | stall? | path")
     print("-----+----------+---------+-----------+--------+----------------------")
@@ -258,14 +253,14 @@ def print_result(history: list[Logger.Sample], written: list[Path]) -> None:
             f"{path}"
         )
     print()
-    print("figures written: " + ", ".join(str(path) for path in written))
+    print(f"figure = {output_dir / 'video_player.svg'}")
 
 
 @dataclass(frozen=True)
 class Options:
     """Run the adaptive-bitrate video player example."""
 
-    steps: int = 30
+    steps: int = DEFAULT_STEPS
     """Number of ticks."""
     output_dir: Path = Path("docs/assets/examples/video_player")
     """Where the figure, the structure graph and the animation are written."""
@@ -276,8 +271,8 @@ def main() -> None:
     system = build_system()
     console.print_compile_summary(system)
     history = run(system, options.steps)
-    written = figures.save_all(system, history, options.output_dir)
-    print_result(history, written)
+    figures.save_all(system, history, options.output_dir)
+    print_result(history, options.output_dir)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.patches import Patch, Rectangle
 
@@ -24,11 +23,6 @@ FRAMES = 120
 def branch_colors() -> dict[str, str]:
     """Colours of the guarded branch, shared by the phase graph and the ribbon."""
     return {"drop_quality": figstyle.theme().series[7]}
-
-
-def _trim_yticks(ax: Axes) -> None:
-    low, high = ax.get_ylim()
-    ax.set_yticks([tick for tick in ax.get_yticks() if low <= tick <= high])
 
 
 def draw(system: rg.PhasedReactiveSystem, history: Sequence[Logger.Sample]) -> Figure:
@@ -56,7 +50,7 @@ def draw(system: rg.PhasedReactiveSystem, history: Sequence[Logger.Sample]) -> F
     buffer_ax.set_ylim(0.0, max(max(buffers), STALL_HORIZON_SECONDS) * 1.1)
     figstyle.reference_line(buffer_ax, STALL_HORIZON_SECONDS, "stall horizon")
     figstyle.title(buffer_ax, "Buffer level", unit="seconds of video")
-    _trim_yticks(buffer_ax)
+    figstyle.trim_yticks(buffer_ax)
 
     rate_ax.plot(ticks, bandwidths, color=th.series[0], label="bandwidth")
     rate_ax.step(
@@ -69,7 +63,7 @@ def draw(system: rg.PhasedReactiveSystem, history: Sequence[Logger.Sample]) -> F
     )
     figstyle.title(rate_ax, "Bandwidth and target bitrate", unit="kbps")
     figstyle.legend(rate_ax)
-    _trim_yticks(rate_ax)
+    figstyle.trim_yticks(rate_ax)
     rate_ax.set_xticks(range(5, ticks[-1] + 1, 5))
     rate_ax.set_xlabel("tick")
     rate_ax.set_xlim(ticks[0] - 0.5, ticks[-1] + 0.5)
@@ -132,7 +126,7 @@ def scene(history: Sequence[Logger.Sample]) -> animation.Scene:
     trace_ax.set_xlim(ticks[0], ticks[-1])
     trace_ax.set_ylim(0.0, max(float(bandwidths.max()), float(bitrates.max())) * 1.12)
     figstyle.title(trace_ax, "Throughput and target bitrate", unit="kbps")
-    _trim_yticks(trace_ax)
+    figstyle.trim_yticks(trace_ax)
     trace_ax.set_xlabel("tick")
     (bandwidth_line,) = trace_ax.plot([], [], color=blue, label="bandwidth")
     (bitrate_line,) = trace_ax.step([], [], where="post", color=th.ink, linewidth=1.1)

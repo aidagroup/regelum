@@ -1,6 +1,6 @@
 # Cluster Autoscaling With Admission Control
 
-A computing cluster serves a time-varying request load through a closed feedback loop of admission control, join-the-shortest-queue balancing, bounded worker queues, a hysteretic monitor, an autoscaler and a load shedder.
+A computing cluster serves a request load with a surge and a peak; a monitor watches the queues, an autoscaler adds and removes workers, and admission control sheds load when scaling is not enough.
 
 ![Cluster autoscaling animation](../assets/examples/cluster_autoscaling/cluster_autoscaling.gif#only-light)
 ![Cluster autoscaling animation](../assets/examples/cluster_autoscaling/cluster_autoscaling-dark.gif#only-dark)
@@ -19,7 +19,7 @@ One tick is one observation window of one second. Requests arrive from a periodi
 ![Phase graph of cluster autoscaling](../assets/examples/cluster_autoscaling/cluster_autoscaling_graph.svg#only-light)
 ![Phase graph of cluster autoscaling](../assets/examples/cluster_autoscaling/cluster_autoscaling_graph-dark.svg#only-dark)
 
-One tick arrives, balances, serves, monitors, runs one control branch, and logs. In schedule order:
+Every tick admits the arrivals in `arrive`, spreads them over the workers in `balance`, serves the queues in `serve` and evaluates the load in `monitor`; one of four guarded control branches follows, and the tick ends in `log`. All 20 compile checks are verified.
 
 | Phase | Nodes | What happens |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ One tick arrives, balances, serves, monitors, runs one control branch, and logs.
 | `underloaded` | `Elif` `Monitor.State.underloaded == True` | `scale_in` |
 | `calm` | `Else` | `relax` |
 
-The compiler reports `compile_ok = True, verified = True`. The `arrive` phase has the only intra-phase edge (`RequestSource -> AdmissionControl`); the four guard predicates form an exact partition over the three flags (Z3-verified); the phase graph is acyclic, so every tick terminates after `log`.
+The four guards form an exact partition over the three monitor flags, so every tick enters exactly one control branch.
 
 ## Steps
 
@@ -127,8 +127,6 @@ uv run python -m examples.cluster_autoscaling.cluster_autoscaling
 ![Cluster autoscaling run](../assets/examples/cluster_autoscaling/cluster_autoscaling.svg#only-light)
 ![Cluster autoscaling run](../assets/examples/cluster_autoscaling/cluster_autoscaling-dark.svg#only-dark)
 
-Printed output:
-
 ```text
 compile_ok = True, verified = True
 phase schedules: arrive=('RequestSource', 'AdmissionControl') | balance=('LoadBalancer',) | serve=('Workers',) | monitor=('Monitor',) | shed_load=('OverloadController',) | scale_out=('Autoscaler',) | scale_in=('Autoscaler',) | relax=('OverloadController',) | log=('Logger',)
@@ -146,7 +144,7 @@ phase schedules: arrive=('RequestSource', 'AdmissionControl') | balance=('LoadBa
   traffic : arrived=39365, served=34019, dropped=5344, shed_admission=0
   queues  : peak=349, mean=29.86, peak_latency=2.21, max_active_workers=8
 
-figures written: docs/assets/examples/cluster_autoscaling/cluster_autoscaling.svg, docs/assets/examples/cluster_autoscaling/cluster_autoscaling-dark.svg, docs/assets/examples/cluster_autoscaling/cluster_autoscaling_graph.svg, docs/assets/examples/cluster_autoscaling/cluster_autoscaling_graph-dark.svg, docs/assets/examples/cluster_autoscaling/cluster_autoscaling.gif, docs/assets/examples/cluster_autoscaling/cluster_autoscaling-dark.gif
+figure = docs/assets/examples/cluster_autoscaling/cluster_autoscaling.svg
 ```
 
 All three runs receive the same arrival sequence. The controlled cluster drops 559 requests at queues versus 12913 for the static four-worker baseline, sheds 6306 requests at admission, and keeps the mean queue at 11.89; the autoscaling-only baseline drops 5344 because scaling alone cannot absorb the peak.
@@ -161,9 +159,9 @@ uv run python -m examples.cluster_autoscaling.cluster_autoscaling
 | --- | --- | --- |
 | `--steps` | `600` | Number of observation windows. |
 | `--seed` | `0` | Random seed of the arrival and service processes. |
-| `--output-dir` | `docs/assets/examples/cluster_autoscaling` | Directory for the figure, the structure graph and the animation. |
+| `--output-dir` | `docs/assets/examples/cluster_autoscaling` | Where the figure, the structure graph and the animation are written. |
 
-The default run regenerates `cluster_autoscaling.svg` (light and dark), `cluster_autoscaling_graph.svg` (light and dark), and `cluster_autoscaling.gif` (light and dark) in the output directory.
+The default run regenerates `cluster_autoscaling.svg`, `cluster_autoscaling_graph.svg` and `cluster_autoscaling.gif`, each with a dark twin, under the output directory.
 
 ## Source code
 

@@ -1,6 +1,6 @@
 # DDoS Detection and Mitigation in a Mobile Wireless SDN
 
-A two-level DDoS detection and mitigation pipeline on synthetic flow statistics: per-access-point features, an MLP detector, an LSTM correlator behind an alarm guard, and a rate-limiting mitigation node.
+Six access points report synthetic flow statistics every second; an MLP scores each access point, an LSTM correlates them and raises an alarm, and the alarm switches on a rate limit for the flagged access points.
 
 ![DDoS detection animation](../assets/examples/ddos_detection/ddos_detection.gif#only-light)
 ![DDoS detection animation](../assets/examples/ddos_detection/ddos_detection-dark.gif#only-dark)
@@ -20,7 +20,7 @@ One tick is one observation window of one second. Each access point produces flo
 ![Phase graph of DDoS detection](../assets/examples/ddos_detection/ddos_detection_graph.svg#only-light)
 ![Phase graph of DDoS detection](../assets/examples/ddos_detection/ddos_detection_graph-dark.svg#only-dark)
 
-One tick measures traffic and features, detects, correlates, optionally mitigates, and logs; both `correlate` branches end in `log`. In schedule order:
+Every tick generates the traffic and its features in `measure`, scores the access points in `detect` and correlates them in `correlate`; an alarm routes the tick through `mitigate`, and every tick ends in `log`. All 12 compile checks are verified.
 
 | Phase | Nodes | What happens |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ One tick measures traffic and features, detects, correlates, optionally mitigate
 | `alarm` | `Correlator.State.alarm == True` | `mitigate` (then `log`) |
 | `clear` | `Else` (`alarm == False`) | `log` |
 
-The compiler reports `compile_ok = True, verified = True`; its phase schedules are `measure=('traffic', 'flow_features')`, `detect=('local_detector',)`, `correlate=('correlator',)`, `mitigate=('mitigation',)`, `log=('logger',)`. The `If` / `Else` guard is a verified partition over the Boolean `alarm`, the only intra-phase edge is `traffic -> flow_features` in `measure`, and the phase graph is acyclic, so every tick terminates.
+The node instances are named `traffic`, `flow_features`, `local_detector`, `correlator`, `mitigation` and `logger`; these names appear in the printed phase schedules.
 
 ## Steps
 
@@ -44,7 +44,7 @@ The compiler reports `compile_ok = True, verified = True`; its phase schedules a
 `TrafficModel` produces per-access-point counters, source histograms, labels and attack volumes for the window. With `DEFAULT_N_AP = 6` and `WINDOW_SECONDS = 1` s:
 
 - benign traffic follows a slow sinusoidal profile; mobile users move between access points with seed-driven handovers;
-- the scripted scenario has a benign flash crowd on AP 5 during windows 185--215, attack 1 on APs 0, 1, 2 during windows 100--150, and attack 2 on APs 3, 4 during windows 250--300;
+- the scripted scenario has a benign flash crowd on AP 5 during windows 185–214, attack 1 on APs 0, 1, 2 during windows 100–149, and attack 2 on APs 3, 4 during windows 250–299;
 - a flash crowd has a high packet rate but normal flow length, SYN share and concentrated sources, while an attack has high packet rate, short flows, high new-flow and SYN shares and spread-out sources.
 
 When mitigation acts on access point \(i\), the delivered traffic is scaled: 25% of attack traffic and 85% of benign traffic are kept (`RATE_LIMIT_ATTACK_KEEP`, `RATE_LIMIT_BENIGN_KEEP`), and demand is recorded before the limit. `TrafficModel` reads `Mitigation.State.actions` in `measure`, a phase before `mitigate`, so the actions of tick \(k\) act on tick \(k+1\). With a `TrafficTrace`, the node replays the recorded windows and ignores the actions.
@@ -118,8 +118,6 @@ uv run --group torch python -m examples.ddos_detection.ddos_detection
 ![DDoS detection closed-loop run](../assets/examples/ddos_detection/ddos_detection.svg#only-light)
 ![DDoS detection closed-loop run](../assets/examples/ddos_detection/ddos_detection-dark.svg#only-dark)
 
-Printed output:
-
 ```text
 compile_ok = True, verified = True
 phase schedules: measure=('traffic', 'flow_features') | detect=('local_detector',) | correlate=('correlator',) | mitigate=('mitigation',) | log=('logger',)
@@ -134,14 +132,14 @@ AP | precision | recall | F1 | positives | predictions
  4 | 1.000 | 1.000 | 1.000 |   50 |   50
  5 | 0.000 | 0.000 | 0.000 |    0 |    0
 alarm windows = 108
-attack 1 (APs (0, 1, 2), windows 100-150) detection delay = 0 windows
-attack 2 (APs (3, 4), windows 250-300) detection delay = 1 windows
+attack 1 (APs (0, 1, 2), windows 100-149) detection delay = 0 windows
+attack 2 (APs (3, 4), windows 250-299) detection delay = 1 windows
 ticks through mitigate = 108, short path = 292
 attack traffic delivered: closed loop = 120015 packets, open loop = 442458 packets, demand = 442458 packets
 share of attack traffic removed by mitigation = 0.729
 
 trace-driven compile_ok = True, verified = True, max feature replay error = 0.000e+00
-figures written: docs/assets/examples/ddos_detection/ddos_detection.svg, docs/assets/examples/ddos_detection/ddos_detection-dark.svg, docs/assets/examples/ddos_detection/ddos_detection_graph.svg, docs/assets/examples/ddos_detection/ddos_detection_graph-dark.svg, docs/assets/examples/ddos_detection/ddos_detection.gif, docs/assets/examples/ddos_detection/ddos_detection-dark.gif
+figure = docs/assets/examples/ddos_detection/ddos_detection.svg
 ```
 
 AP 5 is never attacked in this scenario, so its per-AP row has zero positives and predictions. The alarm detects the two attacks with zero and one window of delay and stays clear during the flash crowd; the closed-loop delivered attack volume falls from 442458 packets open-loop to 120015 packets with mitigation, a removed share of 0.729. The trace-driven replay reproduces the closed-loop features with zero error and the same phase graph.
@@ -156,10 +154,10 @@ uv run --group torch python -m examples.ddos_detection.ddos_detection
 | --- | --- | --- |
 | `--steps` | `400` | Number of observation windows. |
 | `--seed` | `42` | Random seed for the traffic model and detector training. |
-| `--output-dir` | `docs/assets/examples/ddos_detection` | Directory for the figure, the structure graph and the animation. |
+| `--output-dir` | `docs/assets/examples/ddos_detection` | Where the figure, the structure graph and the animation are written. |
 | `--weights` | none | Optional path to load or save the MLP and LSTM state dictionaries. |
 
-The default run trains the detectors on CPU if `--weights` is absent and regenerates `ddos_detection.svg` (light and dark), `ddos_detection_graph.svg` (light and dark), and `ddos_detection.gif` (light and dark) in the output directory.
+The default run trains the detectors on CPU when `--weights` is absent and regenerates `ddos_detection.svg`, `ddos_detection_graph.svg` and `ddos_detection.gif`, each with a dark twin, under the output directory.
 
 ## Source code
 

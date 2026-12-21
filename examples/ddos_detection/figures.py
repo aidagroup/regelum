@@ -39,7 +39,7 @@ def draw(
         raise ValueError("no ticks to plot")
     windows = np.array([tick.tick for tick in ticks])
     n_windows = len(ticks)
-    branches = ["mitigate" if "mitigate" in path else "none" for path in closed.phase_paths]
+    branches = ["mitigate" if "mitigate" in path else "clear" for path in closed.phase_paths]
 
     board = figstyle.storyboard(system, side="top", aside=True, plot_height=5.0, colors=colors)
     assert board.aside is not None
@@ -150,7 +150,7 @@ def scene(closed: traffic.RunResult) -> animation.Scene:
         / traffic.WINDOW_SECONDS
     )
     max_rate = max(float(rates.max()), 1.0)
-    branches = ["mitigate" if "mitigate" in path else "none" for path in closed.phase_paths]
+    branches = ["mitigate" if "mitigate" in path else "clear" for path in closed.phase_paths]
     max_correlation = np.array([tick.max_correlation for tick in ticks], dtype=float)
 
     fig = plt.figure(figsize=(6.0, 4.0), layout="constrained")

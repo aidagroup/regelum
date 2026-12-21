@@ -1,6 +1,6 @@
 # Adaptive-Bitrate Video Player
 
-An adaptive-bitrate video player that drops its target bitrate through a guarded branch when the playback buffer would run out within a stall horizon.
+A video player watches its playback buffer on a link that slows down and lowers its bitrate one step when the buffer would run out within four seconds.
 
 ![Adaptive-bitrate video player animation](../assets/examples/video_player/video_player.gif#only-light)
 ![Adaptive-bitrate video player animation](../assets/examples/video_player/video_player-dark.gif#only-dark)
@@ -11,15 +11,15 @@ The player samples a time-varying network, keeps a playback buffer, and decides 
 
 ## Where it comes from
 
-- Written for this example: the deterministic bandwidth schedule, the bitrate ladder, the stall-horizon policy, and the buffer model are specific to this example. No external dataset or system is used.
-- The controller is a simple drain-time threshold rule; it does not implement the buffer-based ABR scheme of Huang et al. (SIGCOMM 2014).
+- The bandwidth schedule, the bitrate ladder, the buffer model and the stall-horizon rule are written for this example. No external dataset, system or published bitrate-adaptation algorithm is used.
+- The controller is a threshold rule on the time the buffer takes to drain.
 
 ## Structure
 
 ![Phase graph of the adaptive-bitrate video player](../assets/examples/video_player/video_player_graph.svg#only-light)
 ![Phase graph of the adaptive-bitrate video player](../assets/examples/video_player/video_player_graph-dark.svg#only-dark)
 
-One tick samples the network, checks the stall guard, optionally lowers the bitrate, and then fetches, plays and logs. In schedule order:
+Every tick samples the link in `measure` and tests the buffer in `decide`; a tick that is about to stall passes through `drop_quality`, and every tick ends in `play`. All 10 compile checks are verified.
 
 | Phase | Nodes | What happens |
 | --- | --- | --- |
@@ -33,25 +33,25 @@ One tick samples the network, checks the stall guard, optionally lowers the bitr
 | `stalling` | `QualityPolicy.State.stalling == True` | `drop_quality` |
 | `healthy` | `Else` (`stalling == False`) | `play` |
 
-The compiler reports `compile_ok = True, verified = True`: the guard chain is a verified `If` / `Else` partition, each phase schedule is acyclic (`Decoder -> MediaSession -> Logger` in `play`), and the tick terminates after `play`.
+In `play` the compiler orders the nodes `Decoder -> MediaSession -> Logger` from their reads: the buffer reads the fetched seconds and the logger reads the buffer.
 
 ## Steps
 
 ### 1. Network
 
-`Network` turns the clock tick into a deterministic bandwidth schedule \(b_k\) in kbps:
+`Network` turns the clock tick \(k\), counted from zero, into a fixed bandwidth schedule \(b_k\) in kbps:
 
 \[
 b_k =
 \begin{cases}
-2400, & \text{tick} < 6, \\
-600, & 6 \le \text{tick} < 14, \\
-1100, & 14 \le \text{tick} < 22, \\
-2400, & \text{tick} \ge 22.
+2400, & k < 6, \\
+600, & 6 \le k < 14, \\
+1100, & 14 \le k < 22, \\
+2400, & k \ge 22.
 \end{cases}
 \]
 
-The link slows in the middle of the run so the policy must react, then recovers so the buffer refills.
+The link slows in the middle of the run, so the policy has to react, and then recovers, so the buffer refills. The output table numbers the ticks from one.
 
 ### 2. Buffer
 
@@ -85,7 +85,7 @@ The horizon is `STALL_HORIZON_SECONDS = 4.0` s. When `stalling` is true, the gua
 
 ### 4. Logging
 
-`Logger` appends one record per tick — tick, bandwidth, bitrate, buffer seconds, and the `stalling` flag — to a list carried in its state. In `play` the compiler orders `Decoder -> MediaSession -> Logger` because the buffer reads the fetched seconds and the logger reads the buffer.
+`Logger` appends one record per tick to a list in its state: the tick, the bandwidth, the bitrate, the buffer in seconds and the `stalling` flag.
 
 ## Result
 
@@ -97,8 +97,6 @@ uv run python -m examples.video_player.video_player
 
 ![Adaptive-bitrate video player 30-tick run](../assets/examples/video_player/video_player.svg#only-light)
 ![Adaptive-bitrate video player 30-tick run](../assets/examples/video_player/video_player-dark.svg#only-dark)
-
-Printed output:
 
 ```text
 compile_ok = True, verified = True
@@ -137,7 +135,7 @@ tick | bw(kbps) | bitrate | buffer(s) | stall? | path
   29 |     2400 |    1080 |     10.54 |  False | measure -> decide -> play
   30 |     2400 |    1080 |     11.76 |  False | measure -> decide -> play
 
-figures written: docs/assets/examples/video_player/video_player.svg, docs/assets/examples/video_player/video_player-dark.svg, docs/assets/examples/video_player/video_player_graph.svg, docs/assets/examples/video_player/video_player_graph-dark.svg, docs/assets/examples/video_player/video_player.gif, docs/assets/examples/video_player/video_player-dark.gif
+figure = docs/assets/examples/video_player/video_player.svg
 ```
 
 Only tick 21 takes `drop_quality`: the buffer entering tick 21 is 1.94 s (the value printed at tick 20), and at 2160 kbps with 1100 kbps of bandwidth the estimated time to empty is about 3.9 s, below the 4 s horizon. The bitrate drops to 1080 kbps for the same tick's `play` phase, where the link delivers about 1.02 s of video per second; the buffer rises from 1.94 s to 1.96 s at tick 21 and refills to 11.76 s by the end of the run.
@@ -151,9 +149,9 @@ uv run python -m examples.video_player.video_player
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--steps` | `30` | Number of ticks. |
-| `--output-dir` | `docs/assets/examples/video_player` | Directory for the figure, the structure graph and the animation. |
+| `--output-dir` | `docs/assets/examples/video_player` | Where the figure, the structure graph and the animation are written. |
 
-The default run regenerates `video_player.svg` (light and dark), `video_player_graph.svg` (light and dark), and `video_player.gif` (light and dark) in the output directory.
+The default run regenerates `video_player.svg`, `video_player_graph.svg` and `video_player.gif`, each with a dark twin, under the output directory.
 
 ## Source code
 

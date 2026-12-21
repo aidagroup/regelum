@@ -638,7 +638,7 @@ def format_summary(closed: RunResult, open_loop: RunResult) -> str:
         delay_text = "not detected" if delay is None else f"{delay} windows"
         lines.append(
             f"attack {index + 1} (APs {interval.aps}, windows {interval.start}-"
-            f"{interval.stop}) detection delay = {delay_text}"
+            f"{interval.stop - 1}) detection delay = {delay_text}"
         )
     lines.append(f"ticks through mitigate = {mitigated_ticks}, short path = {short_ticks}")
     lines.append(

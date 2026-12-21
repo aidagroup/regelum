@@ -782,9 +782,9 @@ def print_result(
     controlled: list[Sample],
     static_run: list[Sample],
     autoscale_run: list[Sample],
-    written: list[Path],
+    output_dir: Path,
 ) -> None:
-    """Print branch counts and traffic totals of the three runs and the written paths."""
+    """Print branch counts and traffic totals of the three runs and the figure path."""
     print()
     figures.print_results("controlled autoscaling + load shedding", figures.summarize(controlled))
     figures.print_results(
@@ -792,7 +792,7 @@ def print_result(
     )
     figures.print_results("autoscaling without load shedding", figures.summarize(autoscale_run))
     print()
-    print("figures written: " + ", ".join(str(path) for path in written))
+    print(f"figure = {output_dir / 'cluster_autoscaling.svg'}")
 
 
 @dataclass(frozen=True)
@@ -827,8 +827,8 @@ def main() -> None:
         "Autoscaling only": autoscale_run,
         "Static, 4 workers": static_run,
     }
-    written = figures.save_all(system, scenarios, options.output_dir)
-    print_result(controlled, static_run, autoscale_run, written)
+    figures.save_all(system, scenarios, options.output_dir)
+    print_result(controlled, static_run, autoscale_run, options.output_dir)
 
 
 if __name__ == "__main__":
