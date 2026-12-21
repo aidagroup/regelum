@@ -1,30 +1,36 @@
+"""Post-instantiation connections for two instances of each node class.
+
+Two ``NumberSource`` instances publish different constants and two
+``Accumulator`` instances add a source value to their own previous total.  The
+node classes declare their inputs unconnected (``rg.src()``); ``build_system``
+wires them after construction with ``rg.port(...).connect(...)`` so each
+accumulator reads its own source and its own previous total.
+
+Steps (the sections of this file and of the documentation page):
+
+1. Nodes   - NumberSource, Accumulator
+2. Wiring  - build_system
+3. Run     - Options, main
+"""
+
 from __future__ import annotations
 
-import argparse
-import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
-from matplotlib.axes import Axes
-from matplotlib.figure import Figure
-
 import regelum as rg
+from examples.instance_connect import figures
+from examples.utils import cli, console
 
-if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-from examples.utils import figstyle
-
-DEFAULT_STEPS = 5
-DEFAULT_OUTPUT = Path("docs/assets/examples/instance_connect/instance_connect.svg")
-
-
-def _trim_yticks(ax: Axes) -> None:
-    low, high = ax.get_ylim()
-    ax.set_yticks([tick for tick in ax.get_yticks() if low <= tick <= high])
+# ---------------------------------------------------------------------------
+# 1. Nodes
+# ---------------------------------------------------------------------------
 
 
 class NumberSource(rg.Node):
+    """Publishes a constant value from its own state."""
+
     class State(rg.NodeState):
         value: int = rg.var(init=0)
 
@@ -37,6 +43,8 @@ class NumberSource(rg.Node):
 
 
 class Accumulator(rg.Node):
+    """Adds its unconnected ``value`` input to its previous ``total``."""
+
     class Inputs(rg.NodeInputs):
         value: int = rg.src()
         total: int = rg.src()
@@ -48,7 +56,13 @@ class Accumulator(rg.Node):
         return self.State(total=inputs.total + inputs.value)
 
 
+# ---------------------------------------------------------------------------
+# 2. Wiring
+# ---------------------------------------------------------------------------
+
+
 def build_system() -> rg.PhasedReactiveSystem:
+    """Instantiate both pairs and connect every input explicitly."""
     source_a = NumberSource(3, name="source_a")
     source_b = NumberSource(7, name="source_b")
     accumulator_a = Accumulator(name="accumulator_a")
@@ -71,44 +85,39 @@ def build_system() -> rg.PhasedReactiveSystem:
     )
 
 
-def draw(system: rg.PhasedReactiveSystem, snapshots: Sequence[Mapping[str, int]]) -> Figure:
-    """Phase graph and the accumulator totals of the run."""
-    th = figstyle.theme()
-    ticks = list(range(len(snapshots)))
-    totals_a = [snapshot["accumulator_a.total"] for snapshot in snapshots]
-    totals_b = [snapshot["accumulator_b.total"] for snapshot in snapshots]
-    source_a = [snapshot["source_a.value"] for snapshot in snapshots][-1]
-    source_b = [snapshot["source_b.value"] for snapshot in snapshots][-1]
+def run(system: rg.PhasedReactiveSystem, steps: int) -> list[Mapping[str, int]]:
+    """Step ``system`` once per tick and keep every snapshot."""
+    snapshots: list[Mapping[str, int]] = [system.snapshot()]
+    for _ in range(max(steps, 3)):
+        system.step()
+        snapshots.append(system.snapshot())
+    return snapshots
 
-    board = figstyle.storyboard(system, side="left", plot_height=3.2)
-    ax = board.plots.subplots()
-    ax.plot(ticks, totals_a, color=th.series[0], label="accumulator_a")
-    ax.plot(ticks, totals_b, color=th.series[6], label="accumulator_b")
-    figstyle.reference_line(ax, float(source_a), "source_a")
-    figstyle.reference_line(ax, float(source_b), "source_b")
-    figstyle.title(ax, "Accumulator totals", unit="count")
-    figstyle.legend(ax)
-    _trim_yticks(ax)
-    ax.set_xlabel("tick")
-    ax.set_xlim(ticks[0], ticks[-1])
-    return board.fig
+
+# ---------------------------------------------------------------------------
+# 3. Run
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Options:
+    """Run the instance-connection example."""
+
+    steps: int = 5
+    """Number of ticks."""
+    output_dir: Path = Path("docs/assets/examples/instance_connect")
+    """Where the result figure and the structure graph are written."""
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run the instance connection example.")
-    parser.add_argument("--steps", type=int, default=DEFAULT_STEPS)
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    args = parser.parse_args()
-
+    options = cli.parse(Options)
     system = build_system()
+    console.print_compile_summary(system)
     print("inputs:", system.compile_report.inputs)
-    snapshots = [system.snapshot()]
+    snapshots = run(system, options.steps)
     print("initial:", snapshots[0])
-    for _ in range(max(args.steps, 3)):
-        system.step()
-        snapshots.append(system.snapshot())
     print("after 3 ticks:", snapshots[3])
-    figstyle.save(lambda: draw(system, snapshots[: args.steps + 1]), args.output)
+    figures.save_all(system, snapshots[: options.steps + 1], options.output_dir)
 
 
 if __name__ == "__main__":
