@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Examples: one layout for every example (numbered sections: nodes, then
+  `build_system`, then a short `main`), with figures and animations in a
+  per-package `figures.py` and shared helpers in `examples/utils/`
+  (`figstyle`, `animation`, `console`, `cli`). `examples/figstyle.py` moved to
+  `examples/utils/figstyle.py`.
+- Examples take their options through `tyro` dataclasses; `tyro` and `pillow`
+  are in the new `examples` dependency group.
+- Every concrete example writes a light and a dark GIF, shown at the top of its
+  documentation page; pages follow one story (what and why, sources,
+  structure, steps, result).
+- `examples/rl`: shared modules under `examples/rl/common/`; TD3, SAC and PPO
+  are node listings plus `build_system`.
+- Compile-check examples print outcomes from `system.compile_report` instead of
+  literal strings.
+- Renamed `free_pendulum/standalone.py`, `controlled_pendulum/standalone.py`,
+  `two_inverter_static_droop/standalone.py` and
+  `xcos_loop_resolving/rg_reproduce_scilab.py` after their packages.
+
 ## 0.5.0 (2026-12-21)
 
 ### Added
