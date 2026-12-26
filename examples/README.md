@@ -22,7 +22,7 @@ and [compile report](../docs/concepts/compilation.md).
 | --- | --- |
 | [`free_pendulum`](free_pendulum/) | A torque-free continuous pendulum, observer, logger, and response plot. |
 | [`controlled_pendulum`](controlled_pendulum/) | Closed-loop pendulum stabilization with sampled controller torque and a response plot. |
-| [`robots`](robots/) | Parking of a three-wheeled robot with four guarded controller modes, an omnibot waypoint mission with a drift observer, and a fleet of robots that swap places under a safety monitor. |
+| [`robots`](robots/) | Parking of a three-wheeled robot with four guarded controller modes, an omnibot waypoint mission with a drift observer, a fleet of robots that swap places under a safety monitor, and an underwater vehicle that detours around a contaminated zone. |
 | [`two_inverter_static_droop`](two_inverter_static_droop/) | A larger three-phase microgrid simulation with static droop control and SVG output. |
 | [`rl`](rl/) | TD3, SAC, and PPO as phased reactive systems on seven control benchmarks; PyTorch and JAX are optional dependency groups. |
 | [`ddos_detection`](ddos_detection/) | A DDoS detection and mitigation pipeline on synthetic flow statistics: MLP detectors per access point, an LSTM correlator, and a mitigation phase behind an alarm guard. |

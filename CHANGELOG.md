@@ -1,8 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 (2026-12-26)
+
+### Added
+
+- `examples/robots/underwater_vehicle.py`: a vehicle that detours around a
+  contaminated zone and surfaces under a boat, with a documentation page.
+- `examples/utils/scenery.py`: backdrops, vehicles and trails shared by the
+  animations.
 
 ### Changed
+
+- Animations: illustrated scenes for the pendulums, the robots and the seven
+  learning benchmarks. Every loop plays at a stated speed (for example "4x slow
+  motion") and ends soon after the motion does.
+- `examples/rl`: TD3 on the pendulum runs for 200 000 ticks and the underwater
+  vehicle for 400 000 (TD3, SAC) and 3 000 000 ticks (PPO); the contaminated
+  zone is drawn as the parabola of the model.
 
 - Examples: one layout for every example (numbered sections: nodes, then
   `build_system`, then a short `main`), with figures and animations in a

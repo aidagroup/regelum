@@ -2,74 +2,16 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
-from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
 import regelum as rg
-from examples.utils import animation, figstyle
+from examples.utils import animation, figstyle, scenery
 
 Sample = tuple[float, float, float, float, float]
-
-
-def rod_bob(theta: float, *, upright: bool, length: float = 1.0) -> tuple[float, float]:
-    """Coordinates of the rod end for an angle ``theta``.
-
-    ``upright=True`` measures ``theta`` from the upward vertical, so ``theta=0``
-    points up; ``upright=False`` measures it from the downward vertical.
-    """
-    if upright:
-        return length * math.sin(theta), length * math.cos(theta)
-    return length * math.sin(theta), -length * math.cos(theta)
-
-
-def style_rod_ax(ax: Axes, *, upright: bool) -> None:
-    """Square, axes-free frame with the pivot and a dashed vertical guide."""
-    th = figstyle.theme()
-    del upright
-    ax.set_aspect("equal")
-    ax.set_xlim(-1.35, 1.35)
-    ax.set_ylim(-1.4, 1.4)
-    ax.axis("off")
-    ax.plot([0.0, 0.0], [-1.25, 1.25], color=th.grid, linewidth=0.8, dashes=(4.0, 3.0), zorder=0)
-    ax.plot(
-        [0.0],
-        [0.0],
-        marker="o",
-        markersize=4.0,
-        color=th.ink,
-        markeredgecolor=th.surface,
-        markeredgewidth=0.8,
-        zorder=5,
-    )
-
-
-def add_rod_artists(ax: Axes, color: str) -> tuple[object, object]:
-    """Add the rod segment and the bob marker and return the two artists."""
-    th = figstyle.theme()
-    (rod,) = ax.plot([], [], color=color, linewidth=2.6, solid_capstyle="round", zorder=3)
-    (bob,) = ax.plot(
-        [],
-        [],
-        marker="o",
-        markersize=10.0,
-        color=color,
-        markeredgecolor=th.surface,
-        markeredgewidth=1.2,
-        linestyle="none",
-        zorder=4,
-    )
-    return rod, bob
-
-
-def update_rod(rod: object, bob: object, theta: float, *, upright: bool) -> None:
-    bx, by = rod_bob(theta, upright=upright)
-    rod.set_data([0.0, bx], [0.0, by])  # type: ignore[attr-defined]
-    bob.set_data([bx], [by])  # type: ignore[attr-defined]
 
 
 def draw(system: rg.PhasedReactiveSystem, samples: Sequence[Sample]) -> Figure:
@@ -92,18 +34,17 @@ def draw(system: rg.PhasedReactiveSystem, samples: Sequence[Sample]) -> Figure:
     return board.fig
 
 
-def pendulum_scene(samples: Sequence[Sample], frames: int) -> animation.Scene:
+def pendulum_scene(samples: Sequence[Sample], line: animation.Timeline) -> animation.Scene:
     """Scene: the swinging rod beside the angle trace that grows with time."""
     th = figstyle.theme()
     times = np.array([sample[0] for sample in samples], dtype=float)
     theta = np.array([sample[1] for sample in samples], dtype=float)
-    indices = animation.frame_indices(len(samples), frames)
+    dt = float(times[1] - times[0])
 
     fig, (rod_ax, angle_ax) = figstyle.figure(
-        5.8, 2.5, ncols=2, gridspec_kw={"width_ratios": [1.0, 1.75]}
+        7.4, 3.2, ncols=2, gridspec_kw={"width_ratios": [1.0, 1.35]}
     )
-    style_rod_ax(rod_ax, upright=False)
-    rod, bob = add_rod_artists(rod_ax, th.series[0])
+    swing = scenery.swing(rod_ax, np.pi - theta, dt)
     stamp = rod_ax.set_title("", loc="left")
 
     (trace,) = angle_ax.plot([], [], color=th.series[0])
@@ -119,17 +60,18 @@ def pendulum_scene(samples: Sequence[Sample], frames: int) -> animation.Scene:
     )
     figstyle.title(angle_ax, "Pendulum angle", unit="radians")
     angle_ax.set_xlabel("time (s)")
-    angle_ax.set_xlim(float(times[0]), float(times[-1]))
+    angle_ax.set_xlim(0.0, line.duration)
     low, high = float(theta.min()), float(theta.max())
     pad = 0.12 * max(high - low, 1e-3)
     angle_ax.set_ylim(low - pad, high + pad)
 
     def show(k: int) -> None:
-        index = indices[k]
-        update_rod(rod, bob, float(theta[index]), upright=False)
+        time = line.time(k)
+        index = min(int(round(time / dt)), len(samples) - 1)
+        swing(float(np.pi - theta[index]), index, 0.0)
         trace.set_data(times[: index + 1], theta[: index + 1])
         current.set_data([times[index]], [theta[index]])
-        stamp.set_text(f"Free pendulum   t = {times[index]:.2f} s")
+        stamp.set_text(f"t = {time:.2f} s   {line.pace}")
 
     return animation.Scene(fig, show)
 
@@ -142,11 +84,11 @@ def save_all(
     written: list[Path] = []
     written += figstyle.save(lambda: draw(system, samples), output_dir / "free_pendulum.svg")
     written += figstyle.save_graph(system, output_dir / "free_pendulum_graph.svg")
-    frames = max(1, min(160, len(samples)))
+    line = animation.timeline(samples[-1][0])
     written += animation.save_gif(
-        lambda: pendulum_scene(samples, frames),
-        frames,
+        lambda: pendulum_scene(samples, line),
+        line.frames,
         output_dir / "free_pendulum.gif",
-        fps=20,
+        fps=line.fps,
     )
     return written

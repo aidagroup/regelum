@@ -66,6 +66,12 @@ in `examples/utils/`.
 
     Three robots swap places across a ring; a safety monitor switches the whole fleet to the avoidance phase.
 
+-   [![Underwater vehicle](../assets/examples/underwater_vehicle/underwater_vehicle.gif#only-light)![Underwater vehicle](../assets/examples/underwater_vehicle/underwater_vehicle-dark.gif#only-dark)](underwater_vehicle.md)
+
+    **[Underwater vehicle](underwater_vehicle.md)**
+
+    A vehicle with two thrusters goes around a contaminated zone and surfaces under a boat; guards select the guidance law.
+
 -   [![Two-inverter static droop control](../assets/examples/two_inverter_static_droop/two_inverter_static_droop.gif#only-light)![Two-inverter static droop control](../assets/examples/two_inverter_static_droop/two_inverter_static_droop-dark.gif#only-dark)](two_inverter_static_droop.md)
 
     **[Two-inverter static droop control](two_inverter_static_droop.md)**

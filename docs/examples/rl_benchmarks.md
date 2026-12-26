@@ -54,7 +54,7 @@ The shared environment nodes in `examples/rl/common/environment.py` turn a bench
 
 ### 2. Training
 
-Every algorithm ran once on every benchmark with seed 1 on a CPU: TD3 and SAC for 100 000 ticks with `--learning-starts 5000`, PPO for 300 000 ticks; TD3-JAX ran on the pendulum with the same settings as TD3. The logs are in `docs/assets/examples/rl_benchmarks/runs/`.
+Every algorithm ran once on every benchmark with seed 1 on a CPU: TD3 and SAC for 100 000 ticks with `--learning-starts 5000`, PPO for 300 000 ticks, with two longer budgets: TD3 on the pendulum for 200 000 ticks, and the underwater vehicle for 400 000 ticks (TD3, SAC) and 3 000 000 ticks (PPO); TD3-JAX ran on the pendulum with the same settings as TD3. The logs are in `docs/assets/examples/rl_benchmarks/runs/`.
 
 ```bash
 uv run --group torch python -m examples.rl.td3 --benchmark cartpole --total-steps 100000 --learning-starts 5000 --seed 1 \
@@ -74,7 +74,7 @@ The report writes `rl_benchmarks/results.md`, `rl_benchmarks/rl_benchmarks.svg` 
 
 ## Result
 
-What was run: 21 full runs, one per algorithm and benchmark, each with seed 1: 100 000 ticks for TD3 and SAC, 300 000 ticks for PPO. The report below is rebuilt from their logs in `docs/assets/examples/rl_benchmarks/runs/`.
+What was run: 21 full runs, one per algorithm and benchmark, each with seed 1; the budget of every run is in the column Ticks of the table. The report below is rebuilt from their logs in `docs/assets/examples/rl_benchmarks/runs/`.
 
 ![Learning curves of TD3, SAC and PPO on the seven benchmarks](../assets/examples/rl_benchmarks/rl_benchmarks.svg#only-light)
 ![Learning curves of TD3, SAC and PPO on the seven benchmarks](../assets/examples/rl_benchmarks/rl_benchmarks-dark.svg#only-dark)
@@ -87,13 +87,24 @@ The runs are single seeds with the hyperparameters of the reference implementati
 
 - **Two tanks.** All three algorithms bring both levels to the set point in every one of the last ten episodes.
 - **Cart-pole.** TD3 and SAC swing the pole up and hold it in all of the last ten episodes; PPO raises its return from \(-16451.8\) to \(-5518.5\) in 300 000 ticks.
-- **Pendulum.** SAC reaches the goal set in all of the last ten episodes and TD3 in four of them; PPO keeps its return near \(-3544\) in this budget.
+- **Pendulum.** TD3 and SAC reach the goal set in all of the last ten episodes; PPO keeps its return near \(-3544\) in this budget.
 - **Omnibot.** SAC and PPO reach the goal disc in all of the last ten episodes.
 - **Lunar lander.** TD3 and SAC land in eight of the last ten episodes, and PPO in all ten.
 - **Three-wheeled robot.** SAC reaches the exit in six of the last ten episodes.
-- **Underwater vehicle.** The return of TD3 rises from \(-7645.7\) to \(-4414.0\) and that of SAC from \(-6735.4\) to \(-3531.7\) in 100 000 ticks.
+- **Underwater vehicle.** TD3 reaches the opening in nine of the last ten episodes, and its return rises from \(-7645.7\) to \(-1590.4\). The return of SAC rises from \(-6735.4\) to \(-2441.1\) and that of PPO from \(-7541.4\) to \(-6698.6\). This benchmark depends on the seed: with seed 2 and the same budgets TD3 reaches the opening in ten, PPO in nine and SAC in two of the last ten episodes.
 
-In these runs the on-policy system makes about 900 ticks per second, because most ticks carry no update; TD3 makes about 100 and SAC about 70 ticks per second with one critic step per tick. The gallery GIF shows, for every benchmark, the greedy rollout of the algorithm with the best last-10 success (ties broken by the last-10 mean return): SAC on the pendulum, cart-pole, three-wheeled robot and underwater vehicle, PPO on the two tanks, omnibot and lunar lander.
+### Selected rollouts
+
+The same rollouts at full size: TD3 steers the underwater vehicle around the tip of the zone to the boat, PPO lands the lunar lander upright, and SAC drives the robot to the exit. The arrows on the vehicle are its two thrusts.
+
+![Underwater vehicle, TD3](../assets/examples/rl_benchmarks/auv.gif#only-light){ width="32%" }
+![Lunar lander, PPO](../assets/examples/rl_benchmarks/lunar_lander.gif#only-light){ width="32%" }
+![Three-wheeled robot, SAC](../assets/examples/rl_benchmarks/three_wheeled_robot.gif#only-light){ width="32%" }
+![Underwater vehicle, TD3](../assets/examples/rl_benchmarks/auv-dark.gif#only-dark){ width="32%" }
+![Lunar lander, PPO](../assets/examples/rl_benchmarks/lunar_lander-dark.gif#only-dark){ width="32%" }
+![Three-wheeled robot, SAC](../assets/examples/rl_benchmarks/three_wheeled_robot-dark.gif#only-dark){ width="32%" }
+
+In these runs the on-policy system makes about 900 ticks per second, because most ticks carry no update; TD3 makes 100 to 140 and SAC 70 to 90 ticks per second with one critic step per tick. The gallery GIF shows, for every benchmark, the greedy rollout of the algorithm with the best last-10 success (ties broken by the last-10 mean return): TD3 on the pendulum and the underwater vehicle, SAC on the cart-pole and three-wheeled robot, PPO on the two tanks, omnibot and lunar lander.
 
 ## Run it
 

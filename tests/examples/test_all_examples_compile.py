@@ -21,6 +21,7 @@ from examples.instance_connect.instance_connect import build_system as build_ins
 from examples.robots.multi_robot import build_system as build_multi_robot
 from examples.robots.omnibot import build_system as build_omnibot
 from examples.robots.three_wheeled_robot import build_system as build_three_wheeled_robot
+from examples.robots.underwater_vehicle import build_system as build_underwater_vehicle
 from examples.two_inverter_static_droop.two_inverter_static_droop import (
     build_system as build_two_inverter,
 )
@@ -49,6 +50,7 @@ EXAMPLE_BUILDERS: list[tuple[str, Callable[[], rg.PhasedReactiveSystem]]] = [
     ("omnibot", build_omnibot),
     ("three_wheeled_robot", build_three_wheeled_robot),
     ("two_inverter_static_droop", build_two_inverter),
+    ("underwater_vehicle", build_underwater_vehicle),
     ("video_player", build_video_player),
     ("xcos_loop_resolving", build_xcos_feedback),
 ]

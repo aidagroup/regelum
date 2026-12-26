@@ -10,12 +10,7 @@ import numpy as np
 from matplotlib.figure import Figure
 
 import regelum as rg
-from examples.free_pendulum.figures import (
-    add_rod_artists,
-    style_rod_ax,
-    update_rod,
-)
-from examples.utils import animation, figstyle
+from examples.utils import animation, figstyle, scenery
 
 Sample = tuple[float, float, float, float]
 
@@ -51,23 +46,24 @@ def draw(
     return board.fig
 
 
-def pendulum_scene(samples: Sequence[Sample], frames: int, tau_max: float = 4.0) -> animation.Scene:
+def pendulum_scene(
+    samples: Sequence[Sample], line: animation.Timeline, tau_max: float = 4.0
+) -> animation.Scene:
     """Scene: the swinging rod upright beside the angle and torque traces."""
     th = figstyle.theme()
     times = np.array([sample[0] for sample in samples], dtype=float)
     theta = np.array([sample[1] for sample in samples], dtype=float)
     tau = np.array([sample[3] for sample in samples], dtype=float)
-    indices = animation.frame_indices(len(samples), frames)
+    dt = float(times[1] - times[0])
 
-    fig = plt.figure(figsize=(6.2, 3.0), layout="constrained")
+    fig = plt.figure(figsize=(7.4, 3.4), layout="constrained")
     mosaic = fig.subplot_mosaic([["rod", "angle"], ["rod", "torque"]])
     rod_ax = mosaic["rod"]
     angle_ax = mosaic["angle"]
     torque_ax = mosaic["torque"]
     angle_ax.sharex(torque_ax)
 
-    style_rod_ax(rod_ax, upright=True)
-    rod, bob = add_rod_artists(rod_ax, th.series[0])
+    swing = scenery.swing(rod_ax, theta, dt, goal=0.1)
     stamp = rod_ax.set_title("", loc="left")
 
     (angle_line,) = angle_ax.plot([], [], color=th.series[0])
@@ -94,15 +90,16 @@ def pendulum_scene(samples: Sequence[Sample], frames: int, tau_max: float = 4.0)
     torque_ax.set_yticks([-tau_max, 0.0, tau_max])
     figstyle.title(torque_ax, "Control torque", unit="newton metres")
     torque_ax.set_xlabel("time (s)")
-    torque_ax.set_xlim(float(times[0]), float(times[-1]))
+    torque_ax.set_xlim(0.0, line.duration)
 
     def show(k: int) -> None:
-        index = indices[k]
-        update_rod(rod, bob, float(theta[index]), upright=True)
+        time = line.time(k)
+        index = min(int(round(time / dt)), len(samples) - 1)
+        swing(float(theta[index]), index, float(tau[index]) / tau_max)
         angle_line.set_data(times[: index + 1], theta[: index + 1])
         angle_dot.set_data([times[index]], [theta[index]])
         torque_line.set_data(times[: index + 1], tau[: index + 1])
-        stamp.set_text(f"Controlled pendulum   t = {times[index]:.2f} s")
+        stamp.set_text(f"t = {time:.2f} s   {line.pace}")
 
     return animation.Scene(fig, show)
 
@@ -122,11 +119,13 @@ def save_all(
         output_dir / "controlled_pendulum.svg",
     )
     written += figstyle.save_graph(system, output_dir / "controlled_pendulum_graph.svg")
-    frames = max(1, min(160, len(samples)))
+    angles = [sample[1] for sample in samples]
+    end = animation.settled([sample[0] for sample in samples], angles, 0.02, rest=0.5)
+    line = animation.timeline(end)
     written += animation.save_gif(
-        lambda: pendulum_scene(samples, frames, tau_max=tau_max),
-        frames,
+        lambda: pendulum_scene(samples, line, tau_max=tau_max),
+        line.frames,
         output_dir / "controlled_pendulum.gif",
-        fps=20,
+        fps=line.fps,
     )
     return written

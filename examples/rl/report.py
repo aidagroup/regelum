@@ -8,6 +8,7 @@ reads every ``*.json`` run in ``docs/assets/examples/rl_benchmarks/runs`` and wr
   the table of the runs and the learning curves with the success matrix;
 * ``rl_benchmarks/rl_benchmarks.gif`` (light and dark): a grid of the seven benchmarks,
   each showing the greedy rollout of the algorithm with the best last-10 success;
+* ``rl_benchmarks/<benchmark>.gif`` for the benchmarks of ``SHOWCASE``: the same rollout alone;
 * the per-page assets in ``rl_td3/``, ``rl_sac/`` and ``rl_ppo/``: the storyboard figure,
   the structure graph from the compiled system, and the rollout GIF of the run.
 
@@ -22,6 +23,7 @@ import importlib
 from dataclasses import dataclass
 from pathlib import Path
 
+from examples.rl.benchmarks import make_benchmark
 from examples.rl.common import figures, render
 from examples.rl.common.training import TrainingResult, load_result
 from examples.utils import cli, figstyle
@@ -32,6 +34,8 @@ PAGE_RUNS = (
     ("rl_sac", "rl_sac", "SAC", "pendulum", "sac"),
     ("rl_ppo", "rl_ppo", "PPO", "omnibot", "ppo"),
 )
+SHOWCASE = ("auv", "lunar_lander", "three_wheeled_robot")
+"""Benchmarks whose best rollout also gets a GIF of its own on the benchmark page."""
 
 
 def load_runs(runs_dir: Path) -> figures.Runs:
@@ -109,6 +113,24 @@ def _save_gallery(assets_dir: Path, runs: figures.Runs) -> list[Path]:
     return render.render_gallery_gif(panels, str(target))
 
 
+def _save_showcase(assets_dir: Path, runs: figures.Runs) -> list[Path]:
+    written: list[Path] = []
+    for benchmark in SHOWCASE:
+        run = _best_run(runs, benchmark)
+        if run is None or run.rollout is None:
+            continue
+        written += render.render_rollout_gif(
+            benchmark,
+            run.rollout.states,
+            make_benchmark(benchmark).dt,
+            str(assets_dir / "rl_benchmarks" / f"{benchmark}.gif"),
+            label=f"{figures.BENCHMARKS[benchmark]} - {run.algorithm}",
+            total_return=run.rollout.total_return,
+            success=run.rollout.success,
+        )
+    return written
+
+
 @dataclass(frozen=True)
 class Options:
     """Rebuild the results table, figures and GIFs from the saved runs."""
@@ -129,6 +151,7 @@ def main() -> None:
     written.append(benchmarks_dir / "results.md")
     written += _save_pages(options.assets_dir, runs)
     written += _save_gallery(options.assets_dir, runs)
+    written += _save_showcase(options.assets_dir, runs)
     print("wrote:")
     for path in written:
         print(f"  {path}")

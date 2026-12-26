@@ -109,7 +109,7 @@ The key settings of `TD3Config` (CleanRL names) and of the full run are:
 
 | Setting | CleanRL default | Full run |
 | --- | ---: | ---: |
-| `total_timesteps` / `total_steps` | 1 000 000 | 100 000 |
+| `total_timesteps` / `total_steps` | 1 000 000 | 200 000 |
 | `learning_rate` | \(3 \times 10^{-4}\) | \(3 \times 10^{-4}\) |
 | `buffer_size` | 1 000 000 | 1 000 000 |
 | `gamma` | 0.99 | 0.99 |
@@ -128,10 +128,10 @@ The key settings of `TD3Config` (CleanRL names) and of the full run are:
 
 ## Result
 
-What was run: one full run of the PyTorch implementation on the pendulum benchmark (seed 1, 100 000 ticks, 5 000 warm-up ticks):
+What was run: one full run of the PyTorch implementation on the pendulum benchmark (seed 1, 200 000 ticks, 5 000 warm-up ticks):
 
 ```bash
-uv run --group torch python -m examples.rl.td3 --benchmark pendulum --total-steps 100000 --learning-starts 5000 --seed 1 \
+uv run --group torch python -m examples.rl.td3 --benchmark pendulum --total-steps 200000 --learning-starts 5000 --seed 1 \
     --log docs/assets/examples/rl_benchmarks/runs/td3_pendulum.json
 ```
 
@@ -142,18 +142,18 @@ uv run --group torch python -m examples.rl.td3 --benchmark pendulum --total-step
 algorithm        = TD3
 benchmark        = pendulum
 seed             = 1
-ticks            = 100000
-episodes         = 210
-wall time        = 958.1 s (104 ticks/s)
+ticks            = 200000
+episodes         = 637
+wall time        = 1517.2 s (132 ticks/s)
 return, first 10 = -4877.04
-return, last 10  = -396.58
-success, last 10 = 0.40
-rollout length   = 1002
-rollout return   = -375.98
-rollout success  = False
+return, last 10  = -214.95
+success, last 10 = 1.00
+rollout length   = 159
+rollout return   = -310.92
+rollout success  = True
 ```
 
-The pendulum has a weak motor and has to be swung up by pumping energy. The first five episodes, with uniform random actions, run to the time limit of 1002 steps with returns between \(-4143\) and \(-4949\). The updates start at tick 5 000. In 100 000 ticks the mean episode return rises from \(-4877.04\) over the first ten episodes to \(-396.58\) over the last ten, and four of the last ten episodes end in the goal set. The greedy rollout of this run does not reach the goal set: it runs to the time limit with return \(-375.98\). The figure at the top of the page is this rollout.
+The pendulum has a weak motor and has to be swung up by pumping energy. The first five episodes, with uniform random actions, run to the time limit of 1002 steps with returns between \(-4143\) and \(-4949\). The updates start at tick 5 000. In 200 000 ticks the mean episode return rises from \(-4877.04\) over the first ten episodes to \(-214.95\) over the last ten, and all of the last ten episodes end in the goal set. The greedy rollout swings the pendulum up in 159 steps (1.59 s) with return \(-310.92\). The figure at the top of the page is this rollout.
 
 The JAX implementation keeps the same phases, guards and node names and the same hyperparameters; its networks, jitted critic and actor steps are in `examples/rl/common/networks_jax.py`.
 

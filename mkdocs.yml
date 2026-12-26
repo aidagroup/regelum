@@ -78,6 +78,7 @@ nav:
           - Three-Wheeled Robot Parking: examples/three_wheeled_robot.md
           - Omnibot Waypoint Mission: examples/omnibot.md
           - Multi-Robot Position Swap: examples/multi_robot.md
+          - Underwater Vehicle: examples/underwater_vehicle.md
           - Two Inverter Static Droop Control: examples/two_inverter_static_droop.md
       - Reinforcement Learning:
           - Overview: examples/rl.md
