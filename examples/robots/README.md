@@ -17,3 +17,13 @@ uv run python -m examples.robots.underwater_vehicle
 ```
 
 Documentation: [three-wheeled robot](../../docs/examples/three_wheeled_robot.md), [omnibot](../../docs/examples/omnibot.md), [multi-robot swap](../../docs/examples/multi_robot.md), [underwater vehicle](../../docs/examples/underwater_vehicle.md).
+
+## Applicability of the models
+
+`applicability.py` repeats the four examples from random initial conditions and
+counts the solved runs. The stored table is
+`docs/assets/examples/multi_robot/applicability.json` (100 runs per row).
+
+```bash
+uv run python -m examples.robots.applicability --runs 100 --workers 8
+```

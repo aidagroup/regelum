@@ -1,0 +1,203 @@
+{
+ "regelum": "0.5.1.dev0+gef24dd85e.d20261221",
+ "rows": [
+  {
+   "study": "parking",
+   "size": null,
+   "control": null,
+   "runs": 100,
+   "solved": 100,
+   "largest_error": 0.0299966762498508
+  },
+  {
+   "study": "drift",
+   "size": 0.1,
+   "control": true,
+   "runs": 100,
+   "solved": 100
+  },
+  {
+   "study": "drift",
+   "size": 0.1,
+   "control": false,
+   "runs": 100,
+   "solved": 100
+  },
+  {
+   "study": "drift",
+   "size": 0.3,
+   "control": true,
+   "runs": 100,
+   "solved": 100
+  },
+  {
+   "study": "drift",
+   "size": 0.3,
+   "control": false,
+   "runs": 100,
+   "solved": 0
+  },
+  {
+   "study": "drift",
+   "size": 0.5,
+   "control": true,
+   "runs": 100,
+   "solved": 100
+  },
+  {
+   "study": "drift",
+   "size": 0.5,
+   "control": false,
+   "runs": 100,
+   "solved": 0
+  },
+  {
+   "study": "drift",
+   "size": 0.7,
+   "control": true,
+   "runs": 100,
+   "solved": 100
+  },
+  {
+   "study": "drift",
+   "size": 0.7,
+   "control": false,
+   "runs": 100,
+   "solved": 0
+  },
+  {
+   "study": "drift",
+   "size": 0.9,
+   "control": true,
+   "runs": 100,
+   "solved": 76
+  },
+  {
+   "study": "drift",
+   "size": 0.9,
+   "control": false,
+   "runs": 100,
+   "solved": 0
+  },
+  {
+   "study": "underwater",
+   "size": null,
+   "control": true,
+   "runs": 100,
+   "solved": 100,
+   "starts_outside_zone": 97,
+   "outside_without_exposure": 95,
+   "mean_exposure": 0.0504
+  },
+  {
+   "study": "underwater",
+   "size": null,
+   "control": false,
+   "runs": 100,
+   "solved": 100,
+   "starts_outside_zone": 97,
+   "outside_without_exposure": 3,
+   "mean_exposure": 2.037
+  },
+  {
+   "study": "group",
+   "size": 2,
+   "control": true,
+   "runs": 100,
+   "solved": 100,
+   "arrived": 100,
+   "smallest_separation": 0.8526846140455047,
+   "median_separation": 0.9018641262693665
+  },
+  {
+   "study": "group",
+   "size": 2,
+   "control": false,
+   "runs": 100,
+   "solved": 0,
+   "arrived": 100,
+   "smallest_separation": 0.005421903542344578,
+   "median_separation": 0.05797184982905427
+  },
+  {
+   "study": "group",
+   "size": 3,
+   "control": true,
+   "runs": 100,
+   "solved": 100,
+   "arrived": 100,
+   "smallest_separation": 0.9590568321189656,
+   "median_separation": 1.1201425728855798
+  },
+  {
+   "study": "group",
+   "size": 3,
+   "control": false,
+   "runs": 100,
+   "solved": 0,
+   "arrived": 100,
+   "smallest_separation": 0.004152545592078298,
+   "median_separation": 0.03876933067996795
+  },
+  {
+   "study": "group",
+   "size": 4,
+   "control": true,
+   "runs": 100,
+   "solved": 100,
+   "arrived": 100,
+   "smallest_separation": 0.9549082413234925,
+   "median_separation": 1.1112467970927065
+  },
+  {
+   "study": "group",
+   "size": 4,
+   "control": false,
+   "runs": 100,
+   "solved": 0,
+   "arrived": 100,
+   "smallest_separation": 0.0021981456950095892,
+   "median_separation": 0.019814552806476045
+  },
+  {
+   "study": "group",
+   "size": 6,
+   "control": true,
+   "runs": 100,
+   "solved": 100,
+   "arrived": 100,
+   "smallest_separation": 0.708220126294185,
+   "median_separation": 0.8892348574514576
+  },
+  {
+   "study": "group",
+   "size": 6,
+   "control": false,
+   "runs": 100,
+   "solved": 0,
+   "arrived": 100,
+   "smallest_separation": 0.0013423350196908473,
+   "median_separation": 0.01039351261449532
+  },
+  {
+   "study": "group",
+   "size": 8,
+   "control": true,
+   "runs": 100,
+   "solved": 78,
+   "arrived": 78,
+   "smallest_separation": 0.625968379660571,
+   "median_separation": 0.7807839301578101
+  },
+  {
+   "study": "group",
+   "size": 8,
+   "control": false,
+   "runs": 100,
+   "solved": 0,
+   "arrived": 100,
+   "smallest_separation": 0.0010376021940976248,
+   "median_separation": 0.007268349822961401
+  }
+ ]
+}

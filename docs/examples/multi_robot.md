@@ -149,6 +149,24 @@ figure = docs/assets/examples/multi_robot/multi_robot.svg
 
 The `avoid` branch runs for `134` ticks from \(t = 1.86\) s to \(t = 4.52\) s. The smallest distance is `1.028303` m with avoidance, above the `0.600` m safety distance, and `0.125300` m without avoidance. Every robot ends within `0.000359` m of its goal. Each added robot adds its `RobotODE`, `GoToGoalController` and `AvoidanceController`, so the node count grows by three and `continuous_states = 3 * n_robots`; the compile checks stay at `13`. `compile_time_s` is the wall-clock time of one compilation in this run and varies between machines and runs.
 
+### Random starts
+
+`examples/robots/applicability.py` repeats the position swap 100 times for every group size from a perturbed ring. A run is solved when all robots reach their goals within 30 s and the distance between two robots stays above 0.6 m.
+
+| Robots | Smallest distance with avoidance, m | Solved | Smallest distance without avoidance, m | Solved |
+| ---: | ---: | ---: | ---: | ---: |
+| 2 | 0.85 | 100 | 0.005 | 0 |
+| 3 | 0.96 | 100 | 0.004 | 0 |
+| 4 | 0.95 | 100 | 0.002 | 0 |
+| 6 | 0.71 | 100 | 0.001 | 0 |
+| 8 | 0.63 | 78 | 0.001 | 0 |
+
+The distance stays above 0.6 m in all 500 runs with avoidance. In 22 runs with eight robots the group keeps the distance, and some robots are still on their way after 30 s.
+
+```bash
+uv run python -m examples.robots.applicability --runs 100 --workers 8
+```
+
 ## Run it
 
 ```bash
