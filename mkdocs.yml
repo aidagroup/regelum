@@ -90,6 +90,7 @@ nav:
           - DDoS Detection and Mitigation: examples/ddos_detection.md
           - Cluster Autoscaling: examples/cluster_autoscaling.md
           - Adaptive-Bitrate Video Player: examples/video_player.md
+      - Paper Benchmarks: examples/paper_benchmarks.md
       - Language and Compile Checks:
           - Instance Connections: examples/instance_connect.md
           - Xcos Algebraic-Loop Resolution: examples/xcos_loop_resolving.md

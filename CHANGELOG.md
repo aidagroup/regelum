@@ -1,11 +1,13 @@
 # Changelog
 
-## 0.5.1 (2026-12-26)
+## 0.5.1 (2026-12-28)
 
 ### Added
 
 - `examples/robots/underwater_vehicle.py`: a vehicle that detours around a
   contaminated zone and surfaces under a boat, with a documentation page.
+- `examples/paper_benchmarks`: the measurements of the paper with a lock file
+  and one command, and a documentation page.
 - `examples/utils/scenery.py`: backdrops, vehicles and trails shared by the
   animations.
 

@@ -27,6 +27,7 @@ and [compile report](../docs/concepts/compilation.md).
 | [`rl`](rl/) | TD3, SAC, and PPO as phased reactive systems on seven control benchmarks; PyTorch and JAX are optional dependency groups. |
 | [`ddos_detection`](ddos_detection/) | A DDoS detection and mitigation pipeline on synthetic flow statistics: MLP detectors per access point, an LSTM correlator, and a mitigation phase behind an alarm guard. |
 | [`cluster_autoscaling`](cluster_autoscaling/) | A cluster under load: load balancer, workers with bounded queues, an autoscaler, and an overload controller with scale-out and shed-load phases. |
+| [`paper_benchmarks`](paper_benchmarks/) | The measurements of the paper with pinned versions: the comparison with OpenModelica, the growth to 64 inverters, and the cost of checks and ticks. |
 | [`video_player`](video_player/) | A discrete adaptive-bitrate feedback loop with conditional phase branching. |
 | [`instance_connect`](instance_connect/) | Post-instantiation port connections for multiple instances of the same node class. |
 | [`xcos_loop_resolving`](xcos_loop_resolving/) | Algebraic-loop rejection and phase-based resolution of a Scilab/Xcos-style diagram. |

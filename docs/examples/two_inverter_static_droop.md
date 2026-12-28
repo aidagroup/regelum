@@ -13,7 +13,7 @@ Two inverters feed a shared AC network and a load through output filters. The ma
 
 - S. Heid, D. Weber, H. Bode, E. Hüllermeier, O. Wallscheid, "OMG: A Scalable and Flexible Simulation and Testing Environment Toolbox for Intelligent Microgrid Control", *Journal of Open Source Software*, 5(54), 2435, 2020. [DOI 10.21105/joss.02435](https://doi.org/10.21105/joss.02435) - the OpenModelica Microgrid Gym toolbox whose example this one follows in layout and control split.
 - OpenModelica Microgrid Gym, "Two Inverter Static Droop Control". [example page](https://upb-lea.github.io/openmodelica-microgrid-gym/parts/user_guide/examples/two_inverter_static_droop_control.html) - the network of two inverters (master filter `lc1`, slave filter `lcl1`, shared load) and the split into a voltage-forming master with direct droop and a current-injecting slave with inverse droop.
-- The ODE equations in Regelum, the PI, PLL and inverse-droop gains, the time steps and the \(R \to 2R \to R\) scenario are written for this example. It is not a line-by-line port of the OpenModelica model, and its output is not compared with that toolbox.
+- The ODE equations in Regelum, the PI, PLL and inverse-droop gains, the time steps and the \(R \to 2R \to R\) scenario are written for this example. The [paper benchmarks](paper_benchmarks.md) compare this model with the toolbox sample by sample.
 
 ## Structure
 

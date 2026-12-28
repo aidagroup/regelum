@@ -157,3 +157,7 @@ in `examples/utils/`.
     Minimal accepted and rejected models for the conditions C1, C3 and C2\*.
 
 </div>
+
+## Paper benchmarks
+
+The [paper benchmarks](paper_benchmarks.md) reproduce the measurements of the paper with pinned versions: the comparison with OpenModelica, the growth to 64 inverters, and the cost of checks and ticks.
