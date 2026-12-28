@@ -65,6 +65,7 @@ All discrete nodes run every `CONTROL_DT = "0.02"` s with these constants:
 | `INFLUENCE_DISTANCE` | 2.2 m | Range within which a neighbour pushes |
 | `AVOID_GAIN` | 1.6 | Weight of the avoidance push |
 | `ROUNDABOUT_ANGLE` | \(60^\circ\) | Rotation of the push to the right |
+| `FADE_DISTANCE` | 1.0 m | The push fades out when the distance \(\rho_i\) to the goal is smaller |
 
 `SafetyMonitor` computes the Euclidean distance \(d_{ij} = \|p_i - p_j\|\) for every pair and publishes its minimum as `min_distance`. For each pair closer than `INFLUENCE_DISTANCE`, it builds the weight and unit direction
 
@@ -93,7 +94,7 @@ v = V_{\max}\,\min(1, \text{demand})\,\max(\cos\beta, 0),
 \text{pull} = \frac{g_i - p_i}{\max(\|g_i - p_i\|, 10^{-9})}
 \min\!\left(1,\ \frac{\text{GAIN\_DISTANCE}\,\|g_i - p_i\|}{V_{\max}}\right),
 \qquad
-\text{desired} = \text{pull} + \text{AVOID\_GAIN}\,\text{push}_i,
+\text{desired} = \text{pull} + \text{AVOID\_GAIN}\,\min\left(1, \frac{\rho_i}{\text{FADE\_DISTANCE}}\right)\text{push}_i,
 \]
 
 and steers along `desired` with demand \(\|\text{desired}\|\). `FleetActuator` is listed after the branch controllers in both `avoid` and `nominal` and publishes the matrix of the branch that ran.
@@ -159,9 +160,9 @@ The `avoid` branch runs for `134` ticks from \(t = 1.86\) s to \(t = 4.52\) s. T
 | 3 | 0.96 | 100 | 0.004 | 0 |
 | 4 | 0.95 | 100 | 0.002 | 0 |
 | 6 | 0.71 | 100 | 0.001 | 0 |
-| 8 | 0.63 | 78 | 0.001 | 0 |
+| 8 | 0.63 | 100 | 0.001 | 0 |
 
-The distance stays above 0.6 m in all 500 runs with avoidance. In 22 runs with eight robots the group stops at most 0.4 m from the goals, because neighbouring goals can be closer than the range of 2.2 m in which the avoidance acts.
+The distance stays above 0.6 m in all 500 runs with avoidance.
 
 ```bash
 uv run python -m examples.robots.applicability --runs 100 --workers 8

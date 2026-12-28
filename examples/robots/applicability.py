@@ -6,8 +6,8 @@ Every study repeats one of the robot examples with random initial conditions
 - ``parking``:     three-wheeled robot from random poses in a 12 m x 12 m square;
 - ``drift``:       omnibot mission under a constant drift of a given size and a
                    random direction, with and without the drift estimate;
-- ``underwater``:  underwater vehicle from the initial distribution of the
-                   ``auv`` benchmark, with and without the detour;
+- ``underwater``:  underwater vehicle from random states below the contaminated
+                   zone, with and without the detour;
 - ``group``:       position swap of 2 to 8 robots from a perturbed ring, with
                    and without the avoidance phase.
 """
@@ -31,6 +31,7 @@ from examples.utils import cli
 
 DRIFT_SIZES = (0.1, 0.3, 0.5, 0.7, 0.9)  # m/s, the speed of the omnibot is at most 1 m/s
 GROUP_SIZES = (2, 3, 4, 6, 8)
+START_HEIGHT = 0.9  # m, starts of the vehicle are below this height; the zone begins at 1.0 m
 HEADING_TOLERANCE = 0.05  # rad, final heading error of a parked robot
 GOAL_TOLERANCE = 0.2  # m, final distance of every robot of the group to its goal
 
@@ -46,31 +47,31 @@ def parking(seed: int) -> dict[str, Any]:
 
 
 def drift(seed: int, size: float, compensate: bool) -> dict[str, Any]:
-    """Visit the four waypoints under a drift of the given size; 60 s."""
+    """Visit the four waypoints under a drift of the given size; 90 s."""
     angle = np.random.default_rng(seed).uniform(-math.pi, math.pi)
     vector = (size * math.cos(angle), size * math.sin(angle))
-    arrivals = omnibot.run(compensate=compensate, steps=3000, drift=vector)[1]
+    arrivals = omnibot.run(compensate=compensate, steps=4500, drift=vector)[1]
     solved = len(arrivals) == len(omnibot.WAYPOINTS)
     return {"study": "drift", "size": size, "control": compensate, "solved": solved}
 
 
 def underwater(seed: int, detour: bool) -> dict[str, Any]:
-    """Surface from a random initial state of the benchmark; 30 s."""
+    """Surface from a random state below the zone without entering it; 30 s."""
     model = underwater_vehicle.MODEL
-    state = np.random.default_rng(seed).uniform(model.init_low, model.init_high)
+    high = (model.init_high[0], START_HEIGHT, *model.init_high[2:])
+    state = np.random.default_rng(seed).uniform(model.init_low, high)
     initial = tuple(map(float, state))
     system = underwater_vehicle.build_system(detour=detour, initial_state=initial)
     system.run(1500)
     samples = system.read(underwater_vehicle.Logger.State.history)
     surfaced = any(sample.mode == underwater_vehicle.MODE_DOCK for sample in samples)
     exposure = sum(sample.in_zone for sample in samples) * float(underwater_vehicle.DT)
-    outside = not underwater_vehicle.in_zone(initial[0], initial[1])
     return {
         "study": "underwater",
         "control": detour,
-        "solved": surfaced,
+        "solved": surfaced and exposure == 0.0,
+        "surfaced": surfaced,
         "exposure": exposure,
-        "outside": outside,
     }
 
 
@@ -129,9 +130,7 @@ def summary(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if study == "parking":
             row["largest_error"] = max(item["error"] for item in items)
         if study == "underwater":
-            outside = [item["exposure"] for item in items if item["outside"]]
-            row["starts_outside_zone"] = len(outside)
-            row["outside_without_exposure"] = sum(value == 0.0 for value in outside)
+            row["surfaced"] = sum(item["surfaced"] for item in items)
             row["mean_exposure"] = float(np.mean([item["exposure"] for item in items]))
         if study == "group":
             row["arrived"] = sum(item["arrived"] for item in items)

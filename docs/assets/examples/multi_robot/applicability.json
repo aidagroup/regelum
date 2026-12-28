@@ -70,7 +70,7 @@
    "size": 0.9,
    "control": true,
    "runs": 100,
-   "solved": 76
+   "solved": 100
   },
   {
    "study": "drift",
@@ -85,19 +85,17 @@
    "control": true,
    "runs": 100,
    "solved": 100,
-   "starts_outside_zone": 97,
-   "outside_without_exposure": 95,
-   "mean_exposure": 0.0504
+   "surfaced": 100,
+   "mean_exposure": 0.0
   },
   {
    "study": "underwater",
    "size": null,
    "control": false,
    "runs": 100,
-   "solved": 100,
-   "starts_outside_zone": 97,
-   "outside_without_exposure": 3,
-   "mean_exposure": 2.037
+   "solved": 3,
+   "surfaced": 100,
+   "mean_exposure": 1.9996
   },
   {
    "study": "group",
@@ -184,8 +182,8 @@
    "size": 8,
    "control": true,
    "runs": 100,
-   "solved": 78,
-   "arrived": 78,
+   "solved": 100,
+   "arrived": 100,
    "smallest_separation": 0.625968379660571,
    "median_separation": 0.7807839301578101
   },

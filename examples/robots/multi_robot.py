@@ -84,6 +84,7 @@ RELEASE_DISTANCE = 2.2  # m, conflict clears at this distance
 INFLUENCE_DISTANCE = 2.2  # m, pairs closer than this contribute a push
 AVOID_GAIN = 1.6  # dimensionless, weight of the avoidance push
 ROUNDABOUT_ANGLE = math.radians(60.0)  # rad, rotation of the push to the right
+FADE_DISTANCE = 1.0  # m, the push fades out closer than this to the goal
 
 
 def _make_inputs(name: str, sources: dict[str, Any]) -> type[rg.NodeInputs]:
@@ -138,7 +139,8 @@ class AvoidanceController(rg.Node):
         to_goal = self.goal - np.array([inputs.x, inputs.y])
         distance = float(np.linalg.norm(to_goal))
         pull = to_goal / max(distance, 1e-9) * min(1.0, GAIN_DISTANCE * distance / V_MAX)
-        desired = pull + AVOID_GAIN * np.asarray(inputs.push[self.index], dtype=float)
+        fade = min(1.0, distance / FADE_DISTANCE)
+        desired = pull + AVOID_GAIN * fade * np.asarray(inputs.push[self.index], dtype=float)
         return self.State(
             command=steer(desired, float(np.linalg.norm(desired)), inputs.theta),
         )

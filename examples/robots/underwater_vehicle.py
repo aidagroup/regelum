@@ -121,7 +121,7 @@ class Navigator(rg.Node):
         mode: int = rg.var(init=MODE_DETOUR, domain=(0, 1, 2))
 
     def update(self, inputs: Inputs) -> State:
-        passed = inputs.x >= CLEAR_X or not self.detour
+        passed = (inputs.x >= CLEAR_X and inputs.y >= CLEAR_Y) or not self.detour
         clear = inputs.previous_clear or passed
         inside = inputs.y >= MODEL.top_y and abs(inputs.x) <= MODEL.hole_half_width
         surfaced = inputs.previous_surfaced or inside
@@ -183,6 +183,7 @@ class Actuator(rg.Node):
 INITIAL_STATE: State6 = (-1.1, 0.45, math.pi / 2, 0.0, 0.0, 0.0)  # m, rad, m/s, rad/s
 DETOUR_POINT = (1.7, 1.1)  # m, right of the tip of the zone and below it
 CLEAR_X = 1.15  # m, abscissa beyond which the way up is free (the tip is at 0.81 m)
+CLEAR_Y = 0.9  # m, height from which the way to the opening passes the tip
 OPENING = (0.0, MODEL.top_y + 0.05)  # m, target under the boat
 DEFAULT_STEPS = 800  # ticks of the default run
 

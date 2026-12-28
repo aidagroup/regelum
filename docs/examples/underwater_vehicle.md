@@ -72,7 +72,7 @@ both saturated at the thrust bounds.
 | --- | --- |
 | Initial state | \((-1.1, 0.45)\) m, nose up, at rest |
 | Detour point | \((1.7, 1.1)\) m |
-| The zone counts as passed | \(x \ge 1.15\) m |
+| The zone counts as passed | \(x \ge 1.15\) m and \(y \ge 0.9\) m |
 | Default run | 800 ticks (16 s) |
 
 ### 4. Logging
