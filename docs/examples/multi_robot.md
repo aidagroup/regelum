@@ -151,7 +151,7 @@ The `avoid` branch runs for `134` ticks from \(t = 1.86\) s to \(t = 4.52\) s. T
 
 ### Random starts
 
-`examples/robots/applicability.py` repeats the position swap 100 times for every group size from a perturbed ring. A run is solved when all robots reach their goals within 30 s and the distance between two robots stays above 0.6 m.
+`examples/robots/applicability.py` repeats the position swap 100 times for every group size from a perturbed ring. A run is solved when all robots are within 0.2 m of their goals after 30 s and the distance between two robots stays above 0.6 m.
 
 | Robots | Smallest distance with avoidance, m | Solved | Smallest distance without avoidance, m | Solved |
 | ---: | ---: | ---: | ---: | ---: |
@@ -161,7 +161,7 @@ The `avoid` branch runs for `134` ticks from \(t = 1.86\) s to \(t = 4.52\) s. T
 | 6 | 0.71 | 100 | 0.001 | 0 |
 | 8 | 0.63 | 78 | 0.001 | 0 |
 
-The distance stays above 0.6 m in all 500 runs with avoidance. In 22 runs with eight robots the group keeps the distance, and some robots are still on their way after 30 s.
+The distance stays above 0.6 m in all 500 runs with avoidance. In 22 runs with eight robots the group stops at most 0.4 m from the goals, because neighbouring goals can be closer than the range of 2.2 m in which the avoidance acts.
 
 ```bash
 uv run python -m examples.robots.applicability --runs 100 --workers 8
