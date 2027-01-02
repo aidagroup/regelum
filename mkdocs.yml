@@ -45,7 +45,7 @@ theme:
     - content.code.copy
 
 exclude_docs: |
-  assets/examples/rl/results.md
+  assets/examples/rl_benchmarks/results.md
 
 plugins:
   - search
@@ -78,17 +78,20 @@ nav:
           - Three-Wheeled Robot Parking: examples/three_wheeled_robot.md
           - Omnibot Waypoint Mission: examples/omnibot.md
           - Multi-Robot Position Swap: examples/multi_robot.md
+          - Underwater Vehicle: examples/underwater_vehicle.md
           - Two Inverter Static Droop Control: examples/two_inverter_static_droop.md
       - Reinforcement Learning:
           - Overview: examples/rl.md
           - TD3: examples/rl_td3.md
           - SAC: examples/rl_sac.md
           - PPO: examples/rl_ppo.md
+          - CALF: examples/rl_calf.md
           - Benchmarks: examples/rl_benchmarks.md
       - Networks and Clusters:
           - DDoS Detection and Mitigation: examples/ddos_detection.md
           - Cluster Autoscaling: examples/cluster_autoscaling.md
           - Adaptive-Bitrate Video Player: examples/video_player.md
+      - Paper Benchmarks: examples/paper_benchmarks.md
       - Language and Compile Checks:
           - Instance Connections: examples/instance_connect.md
           - Xcos Algebraic-Loop Resolution: examples/xcos_loop_resolving.md

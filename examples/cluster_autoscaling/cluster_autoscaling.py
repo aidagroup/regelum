@@ -8,47 +8,33 @@ The flags select one control branch: scale out, scale in, shed load, or relax
 the admission fraction.  Every control action is written to state and takes
 effect in the following windows, so the model is a closed feedback loop.
 
-Phase graph of one tick::
+Steps (the sections of this file and of the documentation page):
 
-    arrive (init) -> balance -> serve -> monitor -+-[saturated]---> shed_load --+
-                                                  +-[overloaded]--> scale_out --+
-                                                  +-[underloaded]-> scale_in ---+--> log -> terminate
-                                                  +-[else]---------> relax ------+
+1. Load                        - RequestSource, AdmissionControl
+2. Balancer and workers        - LoadBalancer, Workers
+3. Autoscaler and overload control - Monitor, Autoscaler, OverloadController
+4. Logging                     - Logger
 """
 
 from __future__ import annotations
 
-import argparse
 import math
+from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple, cast
 
 import numpy as np
-from matplotlib.figure import Figure
 
 import regelum as rg
-from examples import figstyle
+from examples.cluster_autoscaling import figures
+from examples.utils import cli, console
 
-TICK_SECONDS = 1.0
-DEFAULT_N_MIN = 2
-DEFAULT_N_MAX = 8
-DEFAULT_QUEUE_CAPACITY = 60
-DEFAULT_SERVICE_RATE = 20.0
-DEFAULT_STARTUP_DELAY = 4
-DEFAULT_MIN_ADMITTED_FRACTION = 0.5
-DEFAULT_ADMITTED_STEP = 0.1
-DEFAULT_QUEUE_OVERLOAD_THRESHOLD = 40.0
-DEFAULT_QUEUE_RELEASE_THRESHOLD = 15.0
-DEFAULT_LATENCY_OVERLOAD_THRESHOLD = 0.5
-DEFAULT_LATENCY_RELEASE_THRESHOLD = 0.2
-DEFAULT_UNDERLOAD_QUEUE_THRESHOLD = 10.0
-DEFAULT_UNDERLOAD_LATENCY_THRESHOLD = 0.25
-DEFAULT_UNDERLOAD_UTILIZATION_THRESHOLD = 0.5
-DEFAULT_UNDERLOAD_PATIENCE = 12
-DEFAULT_SCALE_IN_COOLDOWN = 8
-DEFAULT_STEPS = 600
-DEFAULT_SEED = 0
-DEFAULT_OUTPUT = Path("docs/assets/examples/cluster_autoscaling/cluster_autoscaling.svg")
+# ---------------------------------------------------------------------------
+# 1. Load
+# ---------------------------------------------------------------------------
+TICK_SECONDS = 1.0  # s, length of one observation window
+DEFAULT_SEED = 0  # random seed of the arrival and service processes
+DEFAULT_STEPS = 600  # observation windows of the default run
 
 
 class RequestSource(rg.Node):
@@ -121,6 +107,16 @@ class AdmissionControl(rg.Node):
         admitted = int(math.floor(inputs.arrivals * fraction + 0.5))
         admitted = min(inputs.arrivals, max(0, admitted))
         return self.State(admitted=admitted, shed=inputs.arrivals - admitted)
+
+
+# ---------------------------------------------------------------------------
+# 2. Balancer and workers
+# ---------------------------------------------------------------------------
+DEFAULT_N_MIN = 2  # minimum number of active worker slots
+DEFAULT_N_MAX = 8  # maximum number of worker slots
+DEFAULT_QUEUE_CAPACITY = 60  # requests, capacity of one worker queue
+DEFAULT_SERVICE_RATE = 20.0  # requests per window, mean service rate per worker
+DEFAULT_STARTUP_DELAY = 4  # windows, start-up time of a new worker
 
 
 class LoadBalancer(rg.Node):
@@ -286,6 +282,22 @@ class Workers(rg.Node):
             served=served,
             dropped=dropped,
         )
+
+
+# ---------------------------------------------------------------------------
+# 3. Autoscaler and overload control
+# ---------------------------------------------------------------------------
+DEFAULT_MIN_ADMITTED_FRACTION = 0.5  # floor of the admitted share
+DEFAULT_ADMITTED_STEP = 0.1  # admitted-share change per window
+DEFAULT_QUEUE_OVERLOAD_THRESHOLD = 40.0  # requests, smoothed queue that turns overload on
+DEFAULT_QUEUE_RELEASE_THRESHOLD = 15.0  # requests, smoothed queue that turns overload off
+DEFAULT_LATENCY_OVERLOAD_THRESHOLD = 0.5  # windows, smoothed latency that turns overload on
+DEFAULT_LATENCY_RELEASE_THRESHOLD = 0.2  # windows, smoothed latency that turns overload off
+DEFAULT_UNDERLOAD_QUEUE_THRESHOLD = 10.0  # requests, calm smoothed queue
+DEFAULT_UNDERLOAD_LATENCY_THRESHOLD = 0.25  # windows, calm smoothed latency
+DEFAULT_UNDERLOAD_UTILIZATION_THRESHOLD = 0.5  # share of the active capacity
+DEFAULT_UNDERLOAD_PATIENCE = 12  # consecutive calm windows before scale-in
+DEFAULT_SCALE_IN_COOLDOWN = 8  # windows of cool-down after a scale-in pulse
 
 
 class Monitor(rg.Node):
@@ -502,6 +514,9 @@ class OverloadController(rg.Node):
         return self.State(admitted_fraction=fraction)
 
 
+# ---------------------------------------------------------------------------
+# 4. Logging
+# ---------------------------------------------------------------------------
 class Sample(NamedTuple):
     """One logged observation window."""
 
@@ -569,7 +584,7 @@ class Logger(rg.Node):
         elif inputs.underloaded:
             branch = "scale_in"
         else:
-            branch = "none"
+            branch = "relax"
         sample = Sample(
             tick=inputs.tick,
             arrival_rate=inputs.arrival_rate,
@@ -622,8 +637,10 @@ def build_system(
     scale_in_cooldown: int = DEFAULT_SCALE_IN_COOLDOWN,
 ) -> rg.PhasedReactiveSystem:
     """Build the cluster model with the given worker and controller settings."""
+    # 1. Load
     source = RequestSource(seed=seed)
     admission = AdmissionControl()
+    # 2. Balancer and workers
     balancer = LoadBalancer(n_max=n_max)
     workers = Workers(
         n_max=n_max,
@@ -633,6 +650,7 @@ def build_system(
         startup_delay=startup_delay,
         seed=seed,
     )
+    # 3. Autoscaler and overload control
     monitor = Monitor(
         n_min=n_min,
         n_max=n_max,
@@ -654,8 +672,10 @@ def build_system(
         min_fraction=min_admitted_fraction,
         step=admitted_step,
     )
+    # 4. Logging
     logger = Logger()
 
+    # Phases and guards
     return rg.PhasedReactiveSystem(
         phases=[
             rg.Phase(
@@ -758,224 +778,57 @@ def run(
     return history(system)
 
 
-def summarize(samples: list[Sample]) -> dict[str, float]:
-    """Compute the totals and peaks printed for one run."""
-    branches = {name: 0 for name in ("shed_load", "scale_out", "scale_in", "none")}
-    for sample in samples:
-        branches[sample.branch] += 1
-    total_queue_values = [sample.total_queue for sample in samples]
-    active_values = [sum(1 for flag in sample.active if flag) for sample in samples]
-    return {
-        "windows": float(len(samples)),
-        "shed_load": float(branches["shed_load"]),
-        "scale_out": float(branches["scale_out"]),
-        "scale_in": float(branches["scale_in"]),
-        "none": float(branches["none"]),
-        "arrived": float(sum(sample.arrivals for sample in samples)),
-        "served": float(sum(sum(sample.served) for sample in samples)),
-        "dropped": float(sum(sum(sample.dropped) for sample in samples)),
-        "shed": float(sum(sample.shed for sample in samples)),
-        "peak_queue": float(max(total_queue_values, default=0)),
-        "mean_queue": float(np.mean(total_queue_values)) if samples else 0.0,
-        "peak_latency": float(max((sample.latency for sample in samples), default=0.0)),
-        "max_active": float(max(active_values, default=0)),
-    }
-
-
-def print_results(name: str, totals: dict[str, float]) -> None:
-    """Print one scenario's branch counts and traffic totals."""
-    print(f"[{name}]")
-    print(
-        "  branches: "
-        f"shed_load={int(totals['shed_load'])}, "
-        f"scale_out={int(totals['scale_out'])}, "
-        f"scale_in={int(totals['scale_in'])}, "
-        f"none={int(totals['none'])}"
+def print_result(
+    controlled: list[Sample],
+    static_run: list[Sample],
+    autoscale_run: list[Sample],
+    output_dir: Path,
+) -> None:
+    """Print branch counts and traffic totals of the three runs and the figure path."""
+    print()
+    figures.print_results("controlled autoscaling + load shedding", figures.summarize(controlled))
+    figures.print_results(
+        "static baseline (4 workers, no controller)", figures.summarize(static_run)
     )
-    print(
-        "  traffic : "
-        f"arrived={int(totals['arrived'])}, "
-        f"served={int(totals['served'])}, "
-        f"dropped={int(totals['dropped'])}, "
-        f"shed_admission={int(totals['shed'])}"
-    )
-    print(
-        "  queues  : "
-        f"peak={int(totals['peak_queue'])}, "
-        f"mean={totals['mean_queue']:.2f}, "
-        f"peak_latency={totals['peak_latency']:.2f}, "
-        f"max_active_workers={int(totals['max_active'])}"
-    )
+    figures.print_results("autoscaling without load shedding", figures.summarize(autoscale_run))
+    print()
+    print(f"figure = {output_dir / 'cluster_autoscaling.svg'}")
 
 
-BRANCHES = ("shed_load", "scale_out", "scale_in")
+@dataclass(frozen=True)
+class Options:
+    """Run the cluster autoscaling example."""
 
-
-def branch_colors() -> dict[str, str]:
-    """Colours of the guarded branches, shared by the phase graph and the ribbon."""
-    series = figstyle.theme().series
-    return {"shed_load": series[7], "scale_out": series[1], "scale_in": series[2]}
-
-
-def draw(
-    system: rg.PhasedReactiveSystem,
-    scenarios: dict[str, list[Sample]],
-    *,
-    queue_overload_threshold: float = DEFAULT_QUEUE_OVERLOAD_THRESHOLD,
-    queue_release_threshold: float = DEFAULT_QUEUE_RELEASE_THRESHOLD,
-    n_max: int = DEFAULT_N_MAX,
-) -> Figure:
-    """Phase graph, request outcomes of the scenarios and the signals of the run.
-
-    ``scenarios`` maps a label to the window records of a run; the first entry is
-    the controlled run whose signals are drawn, the last one the static baseline.
-    """
-    th = figstyle.theme()
-    colors = branch_colors()
-    blue, violet, red = th.series[0], th.series[6], th.series[7]
-    controlled = next(iter(scenarios.values()))
-    static = list(scenarios.values())[-1]
-    ticks = [sample.tick for sample in controlled]
-    branches = [sample.branch for sample in controlled]
-
-    board = figstyle.storyboard(system, side="top", aside=True, plot_height=4.6, colors=colors)
-    assert board.aside is not None
-
-    outcome_ax = board.aside.subplots()
-    rows = [
-        (
-            label,
-            (
-                sum(sum(sample.served) for sample in samples),
-                sum(sample.shed for sample in samples),
-                sum(sum(sample.dropped) for sample in samples),
-            ),
-        )
-        for label, samples in scenarios.items()
-    ]
-    handles = figstyle.share_bars(
-        outcome_ax, rows, ("served", "shed at admission", "dropped at queues"), (blue, red, violet)
-    )
-    figstyle.title(outcome_ax, "Where the requests went", unit="share of arrivals")
-    figstyle.legend(
-        outcome_ax,
-        where="below",
-        handles=handles,
-        ncol=1,
-        borderaxespad=0.4,
-    )
-
-    ribbon, load, queue, workers, admitted, lost = board.plots.subplots(
-        6, 1, sharex=True, height_ratios=[0.11, 1.0, 1.0, 0.72, 0.6, 0.85]
-    )
-    patches = figstyle.phase_ribbon(ribbon, ticks, branches, colors)
-    figstyle.legend(ribbon, handles=patches)
-    signal_axes = (load, queue, workers, admitted, lost)
-    figstyle.phase_bands(signal_axes, ticks, branches, colors)
-
-    load.plot(ticks, [sample.arrival_rate for sample in controlled], color=blue, label="arrivals")
-    load.step(
-        ticks,
-        [sample.capacity for sample in controlled],
-        where="post",
-        color=th.ink,
-        linewidth=1.1,
-        label="capacity of the active workers",
-    )
-    figstyle.title(load, "Load and capacity", unit="requests per window")
-    figstyle.legend(load)
-
-    queue.plot(
-        ticks,
-        [sample.total_queue for sample in static],
-        color=th.ink2,
-        linewidth=1.0,
-        label="static baseline",
-    )
-    queue.plot(ticks, [sample.total_queue for sample in controlled], color=blue, label="controlled")
-    figstyle.reference_line(queue, queue_overload_threshold, "overload")
-    figstyle.reference_line(queue, queue_release_threshold, "release", above=False)
-    figstyle.title(queue, "Total queue", unit="requests waiting at the end of the window")
-    figstyle.legend(queue)
-
-    workers.step(
-        ticks,
-        [sample.target_workers for sample in controlled],
-        where="post",
-        color=th.ink,
-        linewidth=1.1,
-        label="target",
-    )
-    workers.step(
-        ticks,
-        [sum(1 for flag in sample.active if flag) for sample in controlled],
-        where="post",
-        color=blue,
-        label="active",
-    )
-    workers.set_ylim(0, n_max + 1)
-    workers.set_yticks(range(0, n_max + 1, 4))
-    figstyle.title(workers, "Workers")
-    figstyle.legend(workers)
-
-    admitted.step(
-        ticks, [sample.admitted_fraction for sample in controlled], where="post", color=blue
-    )
-    admitted.set_ylim(0.0, 1.1)
-    admitted.set_yticks([0.0, 0.5, 1.0])
-    figstyle.title(admitted, "Admitted fraction", unit="share of arrivals let in")
-
-    lost.plot(ticks, [sample.shed for sample in controlled], color=red, label="shed at admission")
-    lost.plot(
-        ticks,
-        [sum(sample.dropped) for sample in controlled],
-        color=violet,
-        label="dropped at queues",
-    )
-    figstyle.title(lost, "Lost requests", unit="requests per window")
-    figstyle.legend(lost)
-    lost.set_xlabel("observation window")
-    lost.set_xlim(ticks[0], ticks[-1])
-    return board.fig
+    steps: int = DEFAULT_STEPS
+    """Number of observation windows."""
+    seed: int = DEFAULT_SEED
+    """Random seed of the arrival and service processes."""
+    output_dir: Path = Path("docs/assets/examples/cluster_autoscaling")
+    """Where the figure, the structure graph and the animation are written."""
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run the cluster autoscaling example.")
-    parser.add_argument("--steps", type=int, default=DEFAULT_STEPS)
-    parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    args = parser.parse_args()
+    options = cli.parse(Options)
+    system = build_system(seed=options.seed)
+    console.print_compile_summary(system)
 
-    system = build_system(seed=args.seed)
-    report = system.compile_report
-    print(f"compile_ok = {report.ok}, verified = {report.verified}")
-    print("phase schedules:")
-    for phase_name, schedule in report.phase_schedules.items():
-        print(f"  {phase_name}: {schedule}")
-
-    system.run(args.steps)
+    system.run(options.steps)
     controlled = history(system)
-    static_run = run(args.steps, **static_baseline_kwargs(args.seed))
-    autoscale_run = run(args.steps, **autoscale_only_kwargs(args.seed))
+    static_run = run(options.steps, **static_baseline_kwargs(options.seed))
+    autoscale_run = run(options.steps, **autoscale_only_kwargs(options.seed))
 
     if [sample.arrivals for sample in controlled] != [sample.arrivals for sample in static_run]:
         raise RuntimeError("static baseline did not receive the same arrival sequence")
     if [sample.arrivals for sample in controlled] != [sample.arrivals for sample in autoscale_run]:
         raise RuntimeError("autoscale baseline did not receive the same arrival sequence")
 
-    print()
-    print_results("controlled autoscaling + load shedding", summarize(controlled))
-    print_results("static baseline (4 workers, no controller)", summarize(static_run))
-    print_results("autoscaling without load shedding", summarize(autoscale_run))
-
     scenarios = {
         "Autoscaling and load shedding": controlled,
         "Autoscaling only": autoscale_run,
         "Static, 4 workers": static_run,
     }
-    written = figstyle.save(lambda: draw(system, scenarios), args.output)
-    print()
-    print("figures written: " + ", ".join(str(path) for path in written))
+    figures.save_all(system, scenarios, options.output_dir)
+    print_result(controlled, static_run, autoscale_run, options.output_dir)
 
 
 if __name__ == "__main__":

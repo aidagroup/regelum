@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from pathlib import Path
+
+from examples.robots import figures
 from examples.robots.multi_robot import (
     SAFETY_DISTANCE,
     V_MAX,
@@ -42,3 +45,23 @@ def test_avoidance_scales_to_a_larger_fleet() -> None:
 
     assert min(sample[3] for sample in samples) > SAFETY_DISTANCE
     assert max(goal_distances(samples[-1], goals)) < 0.05
+
+
+def test_multi_robot_writes_figure_graph_and_gif(tmp_path: Path) -> None:
+    system = build_system(3)
+    samples = run(3, avoidance_enabled=True, steps=30)
+    baseline = run(3, avoidance_enabled=False, steps=30)
+
+    figures.save_multi_robot(system, samples, baseline, tmp_path, n_robots=3)
+
+    for name in (
+        "multi_robot.svg",
+        "multi_robot-dark.svg",
+        "multi_robot_graph.svg",
+        "multi_robot_graph-dark.svg",
+        "multi_robot.gif",
+        "multi_robot-dark.gif",
+    ):
+        path = tmp_path / name
+        assert path.is_file()
+        assert path.stat().st_size > 0

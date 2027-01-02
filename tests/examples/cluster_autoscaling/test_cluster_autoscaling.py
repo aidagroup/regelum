@@ -19,7 +19,7 @@ from examples.cluster_autoscaling.cluster_autoscaling import (
 )
 
 DOCUMENTED_PATHS = {
-    "none": ("arrive", "balance", "serve", "monitor", "relax", "log"),
+    "relax": ("arrive", "balance", "serve", "monitor", "relax", "log"),
     "shed_load": ("arrive", "balance", "serve", "monitor", "shed_load", "log"),
     "scale_out": ("arrive", "balance", "serve", "monitor", "scale_out", "log"),
     "scale_in": ("arrive", "balance", "serve", "monitor", "scale_in", "log"),
@@ -119,7 +119,7 @@ def test_controlled_cluster_drops_fewer_than_static_and_keeps_arrivals(
     assert controlled_dropped < static_dropped
     assert sum(sample.shed for sample in controlled_history) > 0
     assert sum(sample.shed for sample in static_history) == 0
-    assert {sample.branch for sample in static_history} == {"none"}
+    assert {sample.branch for sample in static_history} == {"relax"}
     assert history_max_active(static_history) == 4
 
 

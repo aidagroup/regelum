@@ -12,9 +12,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 import regelum as rg  # noqa: E402
-from examples import figstyle  # noqa: E402
 from examples.cluster_autoscaling.cluster_autoscaling import build_system  # noqa: E402
-from examples.figstyle import _layout  # noqa: E402
+from examples.utils import figstyle  # noqa: E402
+from examples.utils.figstyle import _layout  # noqa: E402
 
 
 def test_runs_returns_half_open_intervals() -> None:
@@ -101,3 +101,36 @@ def test_save_writes_light_and_dark_twins(tmp_path: Path) -> None:
     assert all(path.stat().st_size > 1000 for path in written)
     assert figstyle.theme() is figstyle.LIGHT
     assert figstyle.save(draw, tmp_path / "figure.pdf") == [tmp_path / "figure.pdf"]
+
+
+def test_highlight_marks_the_active_phase_and_restores_the_rest() -> None:
+    with figstyle.use("light"):
+        board = figstyle.storyboard(build_system(), side="left")
+        resting = {key: patch.get_facecolor() for key, patch in board.boxes.items()}
+
+        figstyle.highlight(board.boxes, ["monitor"])
+        assert board.boxes["monitor"].get_facecolor() != resting["monitor"]
+        assert board.boxes["log"].get_facecolor() == resting["log"]
+
+        figstyle.highlight(board.boxes, ["log"])
+        assert board.boxes["monitor"].get_facecolor() == resting["monitor"]
+        assert board.boxes["log"].get_facecolor() != resting["log"]
+        plt.close(board.fig)
+
+
+def test_save_writes_the_same_svg_twice(tmp_path: Path) -> None:
+    system = build_system()
+
+    def draw() -> plt.Figure:
+        board = figstyle.storyboard(system, side="left", plot_height=2.0)
+        ax = board.plots.subplots()
+        ax.plot([0, 1, 2], [0, 1, 0], color=figstyle.theme().series[0])
+        circle = plt.Circle((1.0, 0.5), 0.4, transform=ax.transData)
+        ax.plot([0, 2], [1, 0], clip_path=circle)
+        return board.fig
+
+    first = [path.read_bytes() for path in figstyle.save(draw, tmp_path / "a" / "figure.svg")]
+    second = [path.read_bytes() for path in figstyle.save(draw, tmp_path / "b" / "figure.svg")]
+
+    assert first == second
+    assert b'id="clip0"' in first[0]

@@ -1,6 +1,18 @@
+"""C1 violation: two nodes in one phase read each other's current state.
+
+Steps:
+
+1. Nodes  - First, Second
+2. Wiring - build_system puts both in the single phase coupled
+"""
+
 from __future__ import annotations
 
 import regelum as rg
+
+# ---------------------------------------------------------------------------
+# 1. Nodes
+# ---------------------------------------------------------------------------
 
 
 class First(rg.Node):
@@ -23,6 +35,11 @@ class Second(rg.Node):
 
     def update(self, inputs: Inputs) -> State:
         return self.State(b=inputs.a + 1.0)
+
+
+# ---------------------------------------------------------------------------
+# 2. Wiring
+# ---------------------------------------------------------------------------
 
 
 def build_system() -> rg.PhasedReactiveSystem:

@@ -598,9 +598,10 @@ system:
     ```
 
 ```text
-compile ok = True, verified = True
-C2* status = pass
-cycle phi0 -> phi1 -> phi0 is dead after one traversal
+compile_ok = True, verified = True
+phase schedules: phi0=('X',) | phi1=('Y',)
+verified = True
+C2*:{phi0, phi1} = verified
 ```
 
 This is the kind of cyclic phase graph C2* is meant to keep: the graph contains

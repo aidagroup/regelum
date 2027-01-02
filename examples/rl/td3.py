@@ -3,6 +3,13 @@
 The algorithm follows the CleanRL implementation ``td3_continuous_action.py``
 (networks, hyperparameters, update rules).  One tick is one environment step.
 
+Steps (the sections of this file and of the documentation page):
+
+1. Environment - ``Plant``, ``Task``, ``Episode``, ``EpisodeLog`` (shared)
+2. Agent       - ``Actor``, ``TwinQ`` (shared networks) and ``Controller``
+3. Training    - ``QLearner``, ``PolicyLearner``, ``PolicyTarget``, ``QTarget``
+4. What we get - ``TrainingLog``, the greedy rollout and the saved run
+
 Phase graph of a tick::
 
     act (init) -> step -> judge -> store -+-[warm]--> learn -+-[policy_due]--> improve --+
@@ -10,21 +17,6 @@ Phase graph of a tick::
                                           +-[else]---------------------------------------+--> log
     log -+-[Episode.done]--> reset -> rearm -> terminate
          +-[else]----------------------------> terminate
-
-==========  ============================================  ===================================
-Phase       Nodes                                         What happens
-==========  ============================================  ===================================
-``act``     ``Controller``                                behaviour policy picks the action
-``step``    ``Plant``                                     one control period of the plant
-``judge``   ``Task``, ``Episode``                         reward, terminal flags, return
-``store``   ``ReplayBuffer``                              transition goes to the buffer
-``learn``   ``BatchSampler``, ``QLearner``                critic step on a minibatch
-``improve`` ``PolicyLearner``, ``PolicyTarget``,          delayed actor step and Polyak
-            ``QTarget``                                   averaging of the target networks
-``log``     ``TrainingLog``                               losses for the learning record
-``reset``   ``Plant``, ``EpisodeLog``                     new initial state, episode record
-``rearm``   ``Episode``                                   counters of the next episode
-==========  ============================================  ===================================
 
 Every network has one owner node: ``QLearner`` owns the twin critic,
 ``PolicyLearner`` the actor, ``QTarget`` and ``PolicyTarget`` the target
@@ -36,19 +28,28 @@ compiler derives the order ``BatchSampler -> QLearner`` and
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
-from typing import Any
+import sys
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Annotated
 
 import numpy as np
 import torch
 import torch.nn.functional as F
-from torch import nn
+import tyro
 
 import regelum as rg
 from examples.rl.benchmarks import Benchmark, make_benchmark
-from examples.rl.environment import Episode, EpisodeLog, Plant, Task, episode_boundary
-from examples.rl.replay import Batch, BatchSampler, ReplayBuffer
-from examples.rl.training import describe, finish, train, training_arguments
+from examples.rl.common import figures
+from examples.rl.common.environment import Episode, EpisodeLog, Plant, Task, episode_boundary
+from examples.rl.common.evaluation import evaluate, make_checkpoint_evaluator
+from examples.rl.common.networks import TDActor as Actor
+from examples.rl.common.networks import TDTwinQ as TwinQ
+from examples.rl.common.networks import polyak_update
+from examples.rl.common.replay import Batch, BatchSampler, ReplayBuffer
+from examples.rl.common.training import train
+from examples.rl.presets import resolve_run
+from examples.utils import cli, console
 
 
 @dataclass(frozen=True)
@@ -56,69 +57,40 @@ class TD3Config:
     """Hyperparameters, named as in CleanRL."""
 
     learning_rate: float = 3e-4
+    """Learning rate of Adam used for actor and critic."""
     buffer_size: int = 1_000_000
+    """Capacity of the replay buffer."""
     gamma: float = 0.99
+    """Discount factor."""
     tau: float = 0.005
+    """Polyak averaging coefficient of the target networks."""
     batch_size: int = 256
+    """Minibatch size."""
     policy_noise: float = 0.2
+    """Scale of the Gaussian noise added to the target action."""
     exploration_noise: float = 0.1
+    """Scale of the Gaussian exploration noise."""
     learning_starts: int = 25_000
+    """Number of warm-up transitions before updates start."""
     policy_frequency: int = 2
+    """Critic updates per actor update."""
     noise_clip: float = 0.5
+    """Clipping bound of the target-action noise."""
     log_every: int = 1_000
+    """Ticks between training-log samples."""
 
 
-class Actor(nn.Module):
-    """Deterministic policy ``o -> a`` with a tanh output scaled to the action bounds."""
-
-    def __init__(self, benchmark: Benchmark) -> None:
-        super().__init__()
-        self.fc1 = nn.Linear(benchmark.observation_dim, 256)
-        self.fc2 = nn.Linear(256, 256)
-        self.fc_mu = nn.Linear(256, benchmark.action_dim)
-        low, high = benchmark.action_low, benchmark.action_high
-        self.action_scale: torch.Tensor
-        self.action_bias: torch.Tensor
-        self.register_buffer("action_scale", torch.tensor((high - low) / 2.0, dtype=torch.float32))
-        self.register_buffer("action_bias", torch.tensor((high + low) / 2.0, dtype=torch.float32))
-
-    def forward(self, observation: torch.Tensor) -> torch.Tensor:
-        x = F.relu(self.fc1(observation))
-        x = F.relu(self.fc2(x))
-        return torch.tanh(self.fc_mu(x)) * self.action_scale + self.action_bias
+# ---------------------------------------------------------------------------
+# 1. Environment
+# ---------------------------------------------------------------------------
+# Shared by every algorithm: Plant, Task, Episode and EpisodeLog in
+# examples.rl.common.environment, and the episode boundary returned by
+# episode_boundary(plant, episode, episode_log).
 
 
-class QNetwork(nn.Module):
-    """Action-value function ``(o, a) -> Q``."""
-
-    def __init__(self, benchmark: Benchmark) -> None:
-        super().__init__()
-        self.fc1 = nn.Linear(benchmark.observation_dim + benchmark.action_dim, 256)
-        self.fc2 = nn.Linear(256, 256)
-        self.fc3 = nn.Linear(256, 1)
-
-    def forward(self, observation: torch.Tensor, action: torch.Tensor) -> torch.Tensor:
-        x = F.relu(self.fc1(torch.cat([observation, action], dim=1)))
-        x = F.relu(self.fc2(x))
-        return self.fc3(x)
-
-
-class TwinQ(nn.Module):
-    """The two critics of TD3."""
-
-    def __init__(self, benchmark: Benchmark) -> None:
-        super().__init__()
-        self.qf1 = QNetwork(benchmark)
-        self.qf2 = QNetwork(benchmark)
-
-
-def polyak_update(target: nn.Module, source: nn.Module, tau: float) -> None:
-    """``target <- tau * source + (1 - tau) * target``."""
-    with torch.no_grad():
-        for target_param, param in zip(target.parameters(), source.parameters(), strict=True):
-            target_param.mul_(1.0 - tau).add_(param, alpha=tau)
-
-
+# ---------------------------------------------------------------------------
+# 2. Agent
+# ---------------------------------------------------------------------------
 class Controller(rg.Node):
     """Behaviour policy: uniform actions during warm-up, then the actor plus Gaussian noise."""
 
@@ -154,6 +126,9 @@ class Controller(rg.Node):
         return self.State(action=np.clip(action, self.low, self.high))
 
 
+# ---------------------------------------------------------------------------
+# 3. Training
+# ---------------------------------------------------------------------------
 class QLearner(rg.Node):
     """Owns the twin critic and makes one clipped double-Q step per call."""
 
@@ -276,6 +251,9 @@ class QTarget(rg.Node):
         return self.State(critic=state.critic)
 
 
+# ---------------------------------------------------------------------------
+# 4. What we get
+# ---------------------------------------------------------------------------
 class TrainingLog(rg.Node):
     """Records the losses every ``every`` ticks."""
 
@@ -314,11 +292,14 @@ def build_system(
     actor = Actor(benchmark)
     critic = TwinQ(benchmark)
 
+    # 1. Environment
     plant = Plant(benchmark, seed=seed)
     task = Task(benchmark)
     episode = Episode(benchmark.max_episode_steps)
     episode_log = EpisodeLog()
+    # 2. Agent
     controller = Controller(benchmark, config.exploration_noise, seed=seed + 1)
+    # 3. Training
     buffer = ReplayBuffer(
         config.buffer_size,
         benchmark.observation_dim,
@@ -330,6 +311,7 @@ def build_system(
     q_target = QTarget(copy.deepcopy(critic), config.tau)
     policy_learner = PolicyLearner(actor, config)
     policy_target = PolicyTarget(copy.deepcopy(actor), config.tau)
+    # 4. What we get
     training_log = TrainingLog(config.log_every)
 
     rg.port(plant.Inputs.action).connect(controller.State.action)
@@ -368,43 +350,69 @@ def build_system(
     )
 
 
-def graph_style(system: rg.PhasedReactiveSystem) -> dict[str, Any]:
-    """Colours of the guarded branches for :func:`examples.figstyle.phase_graph`."""
-    from examples import figstyle
+@dataclass(frozen=True)
+class Options:
+    """TD3 on a CALF benchmark, as a Regelum system."""
 
-    del system
-    series = figstyle.theme().series
-    return {
-        "colors": {
-            "learn": series[7],
-            "improve": series[1],
-            "reset": series[2],
-            "rearm": series[2],
-        }
-    }
+    benchmark: str = "pendulum"
+    """Benchmark name: pendulum, cartpole, two_tank, three_wheeled_robot, omnibot, lunar_lander or auv."""
+    total_steps: int = 1_200
+    """Number of environment steps (ticks); the default is a short smoke run."""
+    seed: int = 1
+    """Seed of the plant, PyTorch and the samplers."""
+    config: Annotated[TD3Config, tyro.conf.OmitArgPrefixes] = field(
+        default_factory=lambda: TD3Config(learning_starts=200)
+    )
+    """Hyperparameters, named as in CleanRL; the default learning_starts is shortened for the smoke run."""
+    smoke: bool = False
+    """Force the short smoke run even when other flags are present."""
+    eval_every: int = 50000
+    """Ticks between frozen-learner goal-reaching checks (0 disables them)."""
+    eval_episodes: int = 50
+    """Number of fixed initial states of each checkpoint evaluation."""
+    report_every: int = 10_000
+    """Print the running return every this many ticks."""
+    output_dir: Path = Path("outputs/rl_td3")
+    """Directory of the smoke-run figure, structure graph and rollout GIF (git-ignored; the page assets come from examples.rl.report)."""
+    log: Path | None = None
+    """Write the episode records and the rollout to this JSON file."""
 
 
 def main() -> None:
-    parser = training_arguments(
-        "TD3 on a CALF benchmark, as a Regelum system.", total_steps=100_000
-    )
-    parser.add_argument("--learning-starts", type=int, default=TD3Config.learning_starts)
-    args = parser.parse_args()
+    argv = sys.argv[1:]
+    options = cli.parse(Options)
     torch.set_num_threads(2)
+    seed, total_steps, config = options.seed, options.total_steps, options.config
+    if not (options.smoke or not argv):
+        seed, total_steps, config = resolve_run("td3", options.benchmark, options, argv, config)
 
-    config = TD3Config(learning_starts=args.learning_starts)
-    system = build_system(args.benchmark, seed=args.seed, config=config)
-    print(describe(system))
+    system = build_system(options.benchmark, seed=seed, config=config)
+    console.print_compile_summary(system)
     result = train(
         system,
         algorithm="TD3",
-        benchmark=args.benchmark,
-        seed=args.seed,
-        total_steps=args.total_steps,
-        report_every=args.report_every,
+        benchmark=options.benchmark,
+        seed=seed,
+        total_steps=total_steps,
+        report_every=options.report_every,
+        evaluator=(
+            make_checkpoint_evaluator(
+                system, options.benchmark, "TD3", episodes=options.eval_episodes
+            )
+            if options.eval_every > 0
+            else None
+        ),
+        eval_every=options.eval_every if options.eval_every > 0 else None,
         learning_starts=config.learning_starts,
     )
-    finish(result, args, system, graph=graph_style(system))
+    result = replace(result, rollout=evaluate(system, options.benchmark, "TD3"))
+    print()
+    print(result.summary())
+    if options.log is not None:
+        result.save(options.log)
+        print(f"episode records  -> {options.log}")
+    written = figures.save_run(system, result, options.output_dir, page="rl_td3", algorithm="TD3")
+    print("wrote            -> " + ", ".join(str(path) for path in written))
 
 
 if __name__ == "__main__":

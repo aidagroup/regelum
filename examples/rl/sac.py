@@ -4,6 +4,13 @@ The algorithm follows the CleanRL implementation ``sac_continuous_action.py``
 (networks, hyperparameters, update rules, automatic entropy tuning).  One tick
 is one environment step.
 
+Steps (the sections of this file and of the documentation page):
+
+1. Environment - ``Plant``, ``Task``, ``Episode``, ``EpisodeLog`` (shared)
+2. Agent       - ``Actor``, ``TwinQ`` (shared networks) and ``Controller``
+3. Training    - ``QLearner``, ``PolicyLearner``, ``TemperatureLearner``, ``QTarget``
+4. What we get - ``TrainingLog``, the greedy rollout and the saved run
+
 Phase graph of a tick (``policy_frequency = 2``)::
 
     act (init) -> step -> judge -> store -+-[warm]--> learn -+-[policy_due]--> improve_0 -> temper_0
@@ -13,49 +20,39 @@ Phase graph of a tick (``policy_frequency = 2``)::
     log -+-[Episode.done]--> reset -> rearm -> terminate
          +-[else]----------------------------> terminate
 
-=============  ==============================  ==========================================
-Phase          Nodes                           What happens
-=============  ==============================  ==========================================
-``act``        ``Controller``                  stochastic policy samples the action
-``step``       ``Plant``                       one control period of the plant
-``judge``      ``Task``, ``Episode``           reward, terminal flags, return
-``store``      ``ReplayBuffer``                transition goes to the buffer
-``learn``      ``BatchSampler``, ``QLearner``  soft Bellman step of the twin critic
-``improve_k``  ``PolicyLearner``               policy step against the current critic
-``temper_k``   ``TemperatureLearner``          entropy-coefficient step
-``targets``    ``QTarget``                     Polyak averaging of the target critics
-``log``        ``TrainingLog``                 losses for the learning record
-``reset``      ``Plant``, ``EpisodeLog``       new initial state, episode record
-``rearm``      ``Episode``                     counters of the next episode
-=============  ==============================  ==========================================
-
-The policy step reads the entropy coefficient and the temperature step reads
-the updated policy.  Inside one phase this mutual read is a cycle, which the
-compiler rejects (condition C1).  The model therefore alternates the two nodes
-in the phases ``improve_k`` and ``temper_k``, which is the order of the two
-updates in CleanRL, and the delayed policy update with its ``policy_frequency``
-compensating steps becomes a chain of ``2 * policy_frequency`` phases.
+Inside one phase the mutual read of the policy step and the temperature step
+is a cycle, which the compiler rejects (condition C1).  The model therefore
+alternates the two nodes in the phases ``improve_k`` and ``temper_k``, which is
+the order of the two updates in CleanRL, and the delayed policy update with
+its ``policy_frequency`` compensating steps becomes a chain of
+``2 * policy_frequency`` phases.
 """
 
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
-from typing import Any
+import os
+import sys
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Annotated
 
 import numpy as np
 import torch
 import torch.nn.functional as F
-from torch import nn
+import tyro
 
 import regelum as rg
 from examples.rl.benchmarks import Benchmark, make_benchmark
-from examples.rl.environment import Episode, EpisodeLog, Plant, Task, episode_boundary
-from examples.rl.replay import Batch, BatchSampler, ReplayBuffer
-from examples.rl.training import describe, finish, train, training_arguments
-
-LOG_STD_MAX = 2.0
-LOG_STD_MIN = -5.0
+from examples.rl.common import figures
+from examples.rl.common.environment import Episode, EpisodeLog, Plant, Task, episode_boundary
+from examples.rl.common.evaluation import evaluate, make_checkpoint_evaluator
+from examples.rl.common.networks import SACActor as Actor
+from examples.rl.common.networks import SACTwinQ as TwinQ
+from examples.rl.common.replay import Batch, BatchSampler, ReplayBuffer
+from examples.rl.common.training import train
+from examples.rl.presets import resolve_run
+from examples.utils import cli, console
 
 
 @dataclass(frozen=True)
@@ -63,84 +60,42 @@ class SACConfig:
     """Hyperparameters, named as in CleanRL."""
 
     buffer_size: int = 1_000_000
+    """Capacity of the replay buffer."""
     gamma: float = 0.99
+    """Discount factor."""
     tau: float = 0.005
+    """Polyak averaging coefficient of the target critics."""
     batch_size: int = 256
+    """Minibatch size."""
     learning_starts: int = 5_000
+    """Number of warm-up transitions before updates start."""
     policy_lr: float = 3e-4
+    """Learning rate of Adam for the actor."""
     q_lr: float = 1e-3
+    """Learning rate of Adam for the critics and the temperature."""
     policy_frequency: int = 2
+    """Critic updates per actor update."""
     alpha: float = 0.2
-    autotune: bool = True
+    """Entropy coefficient used when autotune is false."""
+    autotune: bool = False
+    """Tune the entropy coefficient towards the target entropy (the paper uses a fixed alpha)."""
+    log_prob_action_scale: bool = True
+    """Include the action scale in the tanh log-probability correction (as the paper)."""
     log_every: int = 1_000
+    """Ticks between training-log samples."""
 
 
-class Actor(nn.Module):
-    """Gaussian policy with a tanh squashing to the action bounds."""
-
-    def __init__(self, benchmark: Benchmark) -> None:
-        super().__init__()
-        self.fc1 = nn.Linear(benchmark.observation_dim, 256)
-        self.fc2 = nn.Linear(256, 256)
-        self.fc_mean = nn.Linear(256, benchmark.action_dim)
-        self.fc_logstd = nn.Linear(256, benchmark.action_dim)
-        low, high = benchmark.action_low, benchmark.action_high
-        self.action_scale: torch.Tensor
-        self.action_bias: torch.Tensor
-        self.register_buffer("action_scale", torch.tensor((high - low) / 2.0, dtype=torch.float32))
-        self.register_buffer("action_bias", torch.tensor((high + low) / 2.0, dtype=torch.float32))
-
-    def forward(self, observation: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        x = F.relu(self.fc1(observation))
-        x = F.relu(self.fc2(x))
-        mean = self.fc_mean(x)
-        log_std = torch.tanh(self.fc_logstd(x))
-        log_std = LOG_STD_MIN + 0.5 * (LOG_STD_MAX - LOG_STD_MIN) * (log_std + 1.0)
-        return mean, log_std
-
-    def sample(self, observation: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """Reparameterised action and its log-probability.
-
-        The log-probability is the density of the squashed sample in the unit box
-        ``[-1, 1]``, so the entropy target ``-dim(A)`` has the same meaning for every
-        actuator range (the action normalisation of Stable-Baselines3).
-        """
-        mean, log_std = self(observation)
-        normal = torch.distributions.Normal(mean, log_std.exp())
-        x_t = normal.rsample()
-        y_t = torch.tanh(x_t)
-        action = y_t * self.action_scale + self.action_bias
-        log_prob = normal.log_prob(x_t) - torch.log(1.0 - y_t.pow(2) + 1e-6)
-        return action, log_prob.sum(1, keepdim=True)
+# ---------------------------------------------------------------------------
+# 1. Environment
+# ---------------------------------------------------------------------------
+# Shared by every algorithm: Plant, Task, Episode and EpisodeLog in
+# examples.rl.common.environment, and the episode boundary returned by
+# episode_boundary(plant, episode, episode_log).
 
 
-class SoftQNetwork(nn.Module):
-    """Soft action-value function ``(o, a) -> Q``."""
-
-    def __init__(self, benchmark: Benchmark) -> None:
-        super().__init__()
-        self.fc1 = nn.Linear(benchmark.observation_dim + benchmark.action_dim, 256)
-        self.fc2 = nn.Linear(256, 256)
-        self.fc3 = nn.Linear(256, 1)
-
-    def forward(self, observation: torch.Tensor, action: torch.Tensor) -> torch.Tensor:
-        x = F.relu(self.fc1(torch.cat([observation, action], dim=1)))
-        x = F.relu(self.fc2(x))
-        return self.fc3(x)
-
-
-class TwinQ(nn.Module):
-    """The two critics of SAC."""
-
-    def __init__(self, benchmark: Benchmark) -> None:
-        super().__init__()
-        self.qf1 = SoftQNetwork(benchmark)
-        self.qf2 = SoftQNetwork(benchmark)
-
-    def minimum(self, observation: torch.Tensor, action: torch.Tensor) -> torch.Tensor:
-        return torch.min(self.qf1(observation, action), self.qf2(observation, action))
-
-
+# ---------------------------------------------------------------------------
+# 2. Agent
+# ---------------------------------------------------------------------------
 class Controller(rg.Node):
     """Behaviour policy: uniform actions during warm-up, then a sample of the actor."""
 
@@ -167,6 +122,9 @@ class Controller(rg.Node):
         return self.State(action=action.squeeze(0).numpy().astype(np.float64))
 
 
+# ---------------------------------------------------------------------------
+# 3. Training
+# ---------------------------------------------------------------------------
 class QLearner(rg.Node):
     """Owns the twin critic and makes one soft Bellman step per call."""
 
@@ -292,6 +250,9 @@ class QTarget(rg.Node):
         return self.State(critic=state.critic)
 
 
+# ---------------------------------------------------------------------------
+# 4. What we get
+# ---------------------------------------------------------------------------
 class TrainingLog(rg.Node):
     """Records the losses and the entropy coefficient every ``every`` ticks."""
 
@@ -329,13 +290,17 @@ def build_system(
     config = config or SACConfig()
     torch.manual_seed(seed)
     actor = Actor(benchmark)
+    actor.log_prob_action_scale = config.log_prob_action_scale
     critic = TwinQ(benchmark)
 
+    # 1. Environment
     plant = Plant(benchmark, seed=seed)
     task = Task(benchmark)
     episode = Episode(benchmark.max_episode_steps)
     episode_log = EpisodeLog()
+    # 2. Agent
     controller = Controller(benchmark, seed=seed + 1)
+    # 3. Training
     buffer = ReplayBuffer(
         config.buffer_size,
         benchmark.observation_dim,
@@ -347,13 +312,12 @@ def build_system(
     q_target = QTarget(copy.deepcopy(critic), config.tau)
     policy_learner = PolicyLearner(actor, config)
     temperature = TemperatureLearner(benchmark, config)
+    # 4. What we get
     training_log = TrainingLog(config.log_every)
 
     rg.port(plant.Inputs.action).connect(controller.State.action)
     closing_transitions, boundary_phases = episode_boundary(plant, episode, episode_log)
 
-    # Delayed policy update: policy_frequency alternations of a policy step and a
-    # temperature step, unrolled into a chain of phases.
     policy_phases: list[rg.Phase] = []
     for k in range(config.policy_frequency):
         last = k == config.policy_frequency - 1
@@ -398,39 +362,69 @@ def build_system(
     )
 
 
-def graph_style(system: rg.PhasedReactiveSystem) -> dict[str, Any]:
-    """Colours of the guarded branches for :func:`examples.figstyle.phase_graph`."""
-    from examples import figstyle
+@dataclass(frozen=True)
+class Options:
+    """SAC on a CALF benchmark, as a Regelum system."""
 
-    series = figstyle.theme().series
-    colors = {"learn": series[7], "targets": series[7], "reset": series[2], "rearm": series[2]}
-    for phase in system.phases:
-        if phase.name.startswith(("improve_", "temper_")):
-            colors[phase.name] = series[1]
-    return {"colors": colors}
+    benchmark: str = "pendulum"
+    """Benchmark name: pendulum, cartpole, two_tank, three_wheeled_robot, omnibot, lunar_lander or auv."""
+    total_steps: int = 1_200
+    """Number of environment steps (ticks); the default is a short smoke run."""
+    seed: int = 1
+    """Seed of the plant, PyTorch and the samplers."""
+    config: Annotated[SACConfig, tyro.conf.OmitArgPrefixes] = field(
+        default_factory=lambda: SACConfig(learning_starts=200)
+    )
+    """Hyperparameters, named as in CleanRL; the default learning_starts is shortened for the smoke run."""
+    smoke: bool = False
+    """Force the short smoke run even when other flags are present."""
+    eval_every: int = 50000
+    """Ticks between frozen-learner goal-reaching checks (0 disables them)."""
+    eval_episodes: int = 50
+    """Number of fixed initial states of each checkpoint evaluation."""
+    report_every: int = 10_000
+    """Print the running return every this many ticks."""
+    output_dir: Path = Path("outputs/rl_sac")
+    """Directory of the smoke-run figure, structure graph and rollout GIF (git-ignored; the page assets come from examples.rl.report)."""
+    log: Path | None = None
+    """Write the episode records and the rollout to this JSON file."""
 
 
 def main() -> None:
-    parser = training_arguments(
-        "SAC on a CALF benchmark, as a Regelum system.", total_steps=100_000
-    )
-    parser.add_argument("--learning-starts", type=int, default=SACConfig.learning_starts)
-    args = parser.parse_args()
-    torch.set_num_threads(2)
+    argv = sys.argv[1:]
+    options = cli.parse(Options)
+    torch.set_num_threads(int(os.environ.get("REGELUM_NUM_THREADS", "2")))
+    seed, total_steps, config = options.seed, options.total_steps, options.config
+    if not (options.smoke or not argv):
+        seed, total_steps, config = resolve_run("sac", options.benchmark, options, argv, config)
 
-    config = SACConfig(learning_starts=args.learning_starts)
-    system = build_system(args.benchmark, seed=args.seed, config=config)
-    print(describe(system))
+    system = build_system(options.benchmark, seed=seed, config=config)
+    console.print_compile_summary(system)
     result = train(
         system,
         algorithm="SAC",
-        benchmark=args.benchmark,
-        seed=args.seed,
-        total_steps=args.total_steps,
-        report_every=args.report_every,
+        benchmark=options.benchmark,
+        seed=seed,
+        total_steps=total_steps,
+        report_every=options.report_every,
+        evaluator=(
+            make_checkpoint_evaluator(
+                system, options.benchmark, "SAC", episodes=options.eval_episodes
+            )
+            if options.eval_every > 0
+            else None
+        ),
+        eval_every=options.eval_every if options.eval_every > 0 else None,
         learning_starts=config.learning_starts,
     )
-    finish(result, args, system, graph=graph_style(system))
+    result = replace(result, rollout=evaluate(system, options.benchmark, "SAC"))
+    print()
+    print(result.summary())
+    if options.log is not None:
+        result.save(options.log)
+        print(f"episode records  -> {options.log}")
+    written = figures.save_run(system, result, options.output_dir, page="rl_sac", algorithm="SAC")
+    print("wrote            -> " + ", ".join(str(path) for path in written))
 
 
 if __name__ == "__main__":

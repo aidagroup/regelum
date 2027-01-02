@@ -1,0 +1,6 @@
+artifacts/
+.venv/
+omg/.venv-omg/
+omg/.venv-regelum/
+omg/artifacts/
+omg/vendor/openmodelica-microgrid-gym/

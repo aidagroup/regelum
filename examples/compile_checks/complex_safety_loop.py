@@ -1,8 +1,22 @@
+"""C1: a sense/decide/apply/alarm loop and a coupled control phase.
+
+Steps:
+
+1. Nodes            - SensorFusion, Supervisor, Plant, SafetyMonitor, Alarm, TraceLogger
+2. Accepted phases  - build_ok_system
+3. Coupled phase    - build_bad_c1_system
+"""
+
 from __future__ import annotations
 
 from typing import cast
 
 import regelum as rg
+from examples.utils import console
+
+# ---------------------------------------------------------------------------
+# 1. Nodes
+# ---------------------------------------------------------------------------
 
 
 class SensorFusion(rg.Node):
@@ -129,6 +143,11 @@ class TraceLogger(rg.Node):
         return self.State(trace=inputs.trace + (sample,))
 
 
+# ---------------------------------------------------------------------------
+# 2. Accepted phases
+# ---------------------------------------------------------------------------
+
+
 def build_ok_system() -> rg.PhasedReactiveSystem:
     sensor_fusion = SensorFusion()
     supervisor = Supervisor()
@@ -166,6 +185,11 @@ def build_ok_system() -> rg.PhasedReactiveSystem:
     )
 
 
+# ---------------------------------------------------------------------------
+# 3. Coupled phase
+# ---------------------------------------------------------------------------
+
+
 def build_bad_c1_system() -> rg.PhasedReactiveSystem:
     sensor_fusion = SensorFusion()
     supervisor = Supervisor()
@@ -184,19 +208,18 @@ def build_bad_c1_system() -> rg.PhasedReactiveSystem:
 
 def main() -> None:
     ok_system = build_ok_system()
-    report = ok_system.compile_report
-    print(f"ok system: compile={report.ok}, verified={report.verified}")
+    console.print_compile_summary(ok_system)
     ok_system.run(steps=3)
     print(f"ok trace length: {len(ok_system.snapshot()['TraceLogger.trace'])}")
 
     try:
         build_bad_c1_system()
     except rg.CompileError as exc:
-        print("bad system: compile=False")
+        print(f"bad system: compile={exc.report.ok}, verified={exc.report.verified}")
         for issue in exc.report.issues:
             print(f"{issue.location}: {issue.message}")
         return
-    print("bad system: compile=True")
+    raise RuntimeError("Expected C1 violation for the coupled control phase.")
 
 
 if __name__ == "__main__":

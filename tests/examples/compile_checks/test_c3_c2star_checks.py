@@ -13,8 +13,10 @@ def test_c3_c2star_checks_example_status(capsys: pytest.CaptureFixture[str]) -> 
 
     assert capsys.readouterr().out.splitlines() == [
         "phi: C3 violation: transitions 'if' and 'if' overlap at state {'X.x': 'False'}",
-        "compile ok = True, verified = True",
-        "C2* status = pass",
+        "compile_ok = True, verified = True",
+        "phase schedules: 0=('X',) | 1=('Y',)",
+        "verified = True",
+        "C2*:{0, 1} = verified",
     ]
 
 

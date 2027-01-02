@@ -1,87 +1,44 @@
 """Three-wheeled robot parking with a guarded mode-switching controller.
 
-The plant is the kinematic model of a three-wheeled robot (a unicycle)
+The plant is a kinematic unicycle. A supervisor latches three hysteretic mode
+flags and the guards select one of four controller modes in every tick:
+``turn_to_goal``, ``drive``, ``final_turn`` or ``hold``.
 
-    dx = v cos(theta),  dy = v sin(theta),  dtheta = omega,
+Steps (the sections of this file and of the documentation page):
 
-with the command bounds ``|v| <= 1`` m/s and ``|omega| <= 2`` rad/s.  The robot
-parks at the origin with zero heading.  The controller is a hybrid automaton
-with four modes:
-
-* ``turn_to_goal`` pivots in place while the goal is behind the robot;
-* ``drive`` moves forward and steers toward the goal;
-* ``final_turn`` pivots at the goal to the parking heading;
-* ``hold`` keeps the parked pose.
-
-Phase graph::
-
-    sense (init) -+-[goal-behind]---> turn_to_goal --+
-                  +-[goal-ahead]----> drive ---------+
-                  +-[off-heading]---> final_turn ----+--> plant -> log -> terminate
-                  +-[parked]--------> hold ----------+
-
-The guards read three Boolean flags that the ``ModeEstimator`` latches with
-hysteresis.  The compiler checks that the guards cover every valuation of the
-flags and that every tick terminates.  One ``Actuator`` node owns the command
-read by the plant; it runs in every mode phase after the controller of that mode.
+1. Plant      - DT, command bounds, RobotODE: kinematic unicycle.
+2. Supervisor - CONTROL_DT, gains, hysteresis bands, mode indices, ModeEstimator,
+                the four mode controllers and Actuator.
+3. Scenario   - initial pose, goal and default run length.
+4. Logging    - Logger: one sample per tick.
 """
 
 from __future__ import annotations
 
-import argparse
 import math
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
 import casadi as ca
 import numpy as np
-from matplotlib.figure import Figure
 
 import regelum as rg
-from examples import figstyle
+from examples.robots import figures
+from examples.robots.geometry import saturate, wrap
+from examples.utils import cli, console
 
-DT = "0.02"
-CONTROL_DT = "0.02"
-INITIAL_STATE = (1.8, 5.6, 0.6)
-V_MAX = 1.0
-OMEGA_MAX = 2.0
-GAIN_DISTANCE = 0.8
-GAIN_BEARING = 1.5
-GAIN_TURN = 3.0
-
-# Hysteresis bands of the three mode flags.
-AT_GOAL_ENTER = 0.03
-AT_GOAL_EXIT = 0.10
-FACING_ENTER = 1.2
-FACING_EXIT = 1.6
-HEADING_ENTER = 0.01
-HEADING_EXIT = 0.05
-
-MODE_TURN_TO_GOAL = 0
-MODE_DRIVE = 1
-MODE_FINAL_TURN = 2
-MODE_HOLD = 3
-MODE_NAMES = ("turn_to_goal", "drive", "final_turn", "hold")
-
-
-def _wrap(angle: float) -> float:
-    return math.atan2(math.sin(angle), math.cos(angle))
+# ---------------------------------------------------------------------------
+# 1. Plant
+# ---------------------------------------------------------------------------
+DT = "0.02"  # s, integration step of the plant
+V_MAX = 1.0  # m/s, speed command bound
+OMEGA_MAX = 2.0  # rad/s, turn-rate command bound
 
 
 def bearing_error(x: float, y: float, theta: float) -> float:
-    """Angle from the heading of the robot to the direction of the goal."""
-    return _wrap(math.atan2(-y, -x) - theta)
-
-
-def _latch(previous: bool, error: float, enter: float, exit_: float) -> bool:
-    """Boolean hysteresis: enter below ``enter``, leave above ``exit_``."""
-    if previous:
-        return error <= exit_
-    return error < enter
-
-
-def _saturate(value: float, limit: float) -> float:
-    return max(-limit, min(limit, value))
+    """Angle from the heading of the robot to the direction of the goal at the origin."""
+    return wrap(math.atan2(-y, -x) - theta)
 
 
 class RobotODE(rg.ODENode):
@@ -89,7 +46,7 @@ class RobotODE(rg.ODENode):
 
     def __init__(
         self,
-        initial_state: tuple[float, float, float] = INITIAL_STATE,
+        initial_state: tuple[float, float, float],
         *,
         name: str | None = None,
     ) -> None:
@@ -117,10 +74,38 @@ class RobotODE(rg.ODENode):
         )
 
 
+# ---------------------------------------------------------------------------
+# 2. Supervisor
+# ---------------------------------------------------------------------------
+CONTROL_DT = "0.02"  # s, step of every discrete node
+GAIN_DISTANCE = 0.8  # 1/s, distance gain of DriveController
+GAIN_BEARING = 1.5  # 1/s, bearing gain of DriveController
+GAIN_TURN = 3.0  # 1/s, pivot gain of the two turn controllers
+
+# Hysteresis bands of the three mode flags.
+AT_GOAL_ENTER = 0.03  # m, enter radius of at_goal
+AT_GOAL_EXIT = 0.10  # m, exit radius of at_goal
+FACING_ENTER = 1.2  # rad, enter threshold of facing
+FACING_EXIT = 1.6  # rad, exit threshold of facing
+HEADING_ENTER = 0.01  # rad, enter threshold of heading_zero
+HEADING_EXIT = 0.05  # rad, exit threshold of heading_zero
+
+MODE_TURN_TO_GOAL = 0
+MODE_DRIVE = 1
+MODE_FINAL_TURN = 2
+MODE_HOLD = 3
+MODE_NAMES = ("turn_to_goal", "drive", "final_turn", "hold")
+
+
+def _latch(previous: bool, error: float, enter: float, exit_: float) -> bool:
+    """Boolean hysteresis: enter below ``enter``, leave above ``exit_``."""
+    if previous:
+        return error <= exit_
+    return error < enter
+
+
 class ModeEstimator(rg.Node):
     """Reads the pose and latches the three flags that select the mode."""
-
-    dt: str = CONTROL_DT
 
     class Inputs(rg.NodeInputs):
         x: float = rg.src(RobotODE.State.x)
@@ -134,12 +119,12 @@ class ModeEstimator(rg.Node):
         at_goal: bool = rg.var(init=False)
         facing: bool = rg.var(init=False)
         heading_zero: bool = rg.var(init=False)
-        active_mode: int = rg.var(init=MODE_TURN_TO_GOAL, domain=(0, 1, 2, 3))
+        active_mode: int = rg.var(init=lambda self: MODE_TURN_TO_GOAL, domain=(0, 1, 2, 3))
 
     def update(self, inputs: Inputs) -> State:
         distance = math.hypot(inputs.x, inputs.y)
         bearing = abs(bearing_error(inputs.x, inputs.y, inputs.theta))
-        heading = abs(_wrap(inputs.theta))
+        heading = abs(wrap(inputs.theta))
 
         at_goal = _latch(inputs.previous_at_goal, distance, AT_GOAL_ENTER, AT_GOAL_EXIT)
         facing = _latch(inputs.previous_facing, bearing, FACING_ENTER, FACING_EXIT)
@@ -161,8 +146,6 @@ class ModeEstimator(rg.Node):
 class TurnToGoalController(rg.Node):
     """Pivot in place toward the goal."""
 
-    dt: str = CONTROL_DT
-
     class Inputs(rg.NodeInputs):
         x: float = rg.src(RobotODE.State.x)
         y: float = rg.src(RobotODE.State.y)
@@ -174,13 +157,11 @@ class TurnToGoalController(rg.Node):
 
     def update(self, inputs: Inputs) -> State:
         bearing = bearing_error(inputs.x, inputs.y, inputs.theta)
-        return self.State(v=0.0, omega=_saturate(GAIN_TURN * bearing, OMEGA_MAX))
+        return self.State(v=0.0, omega=saturate(GAIN_TURN * bearing, OMEGA_MAX))
 
 
 class DriveController(rg.Node):
     """Drive forward and steer toward the goal."""
-
-    dt: str = CONTROL_DT
 
     class Inputs(rg.NodeInputs):
         x: float = rg.src(RobotODE.State.x)
@@ -195,13 +176,11 @@ class DriveController(rg.Node):
         distance = math.hypot(inputs.x, inputs.y)
         bearing = bearing_error(inputs.x, inputs.y, inputs.theta)
         speed = min(V_MAX, GAIN_DISTANCE * distance) * max(math.cos(bearing), 0.0)
-        return self.State(v=speed, omega=_saturate(GAIN_BEARING * bearing, OMEGA_MAX))
+        return self.State(v=speed, omega=saturate(GAIN_BEARING * bearing, OMEGA_MAX))
 
 
 class FinalTurnController(rg.Node):
     """Pivot at the goal to the parking heading."""
-
-    dt: str = CONTROL_DT
 
     class Inputs(rg.NodeInputs):
         theta: float = rg.src(RobotODE.State.theta)
@@ -211,13 +190,11 @@ class FinalTurnController(rg.Node):
         omega: float = rg.var(init=0.0)
 
     def update(self, inputs: Inputs) -> State:
-        return self.State(v=0.0, omega=_saturate(-GAIN_TURN * _wrap(inputs.theta), OMEGA_MAX))
+        return self.State(v=0.0, omega=saturate(-GAIN_TURN * wrap(inputs.theta), OMEGA_MAX))
 
 
 class HoldController(rg.Node):
     """Zero command at the parked pose."""
-
-    dt: str = CONTROL_DT
 
     class State(rg.NodeState):
         v: float = rg.var(init=0.0)
@@ -233,8 +210,6 @@ class Actuator(rg.Node):
     It is listed in every mode phase after the controller of that mode, so the
     command of the active controller is already written when the actuator runs.
     """
-
-    dt: str = CONTROL_DT
 
     class Inputs(rg.NodeInputs):
         active_mode: int = rg.src(ModeEstimator.State.active_mode)
@@ -259,16 +234,24 @@ class Actuator(rg.Node):
             v, omega = inputs.final_v, inputs.final_omega
         else:
             v, omega = inputs.hold_v, inputs.hold_omega
-        return self.State(command=np.array([_saturate(v, V_MAX), _saturate(omega, OMEGA_MAX)]))
+        return self.State(command=np.array([saturate(v, V_MAX), saturate(omega, OMEGA_MAX)]))
 
 
+# ---------------------------------------------------------------------------
+# 3. Scenario
+# ---------------------------------------------------------------------------
+INITIAL_STATE = (1.8, 5.6, 0.6)  # m, m, rad, initial pose
+DEFAULT_STEPS = 800  # ticks of the default run
+
+
+# ---------------------------------------------------------------------------
+# 4. Logging
+# ---------------------------------------------------------------------------
 LoggerSample = tuple[int, float, float, float, float, float, float, int]
 
 
 class Logger(rg.Node):
     """Appends one sample per tick after the plant has been integrated."""
-
-    dt: str = CONTROL_DT
 
     class Inputs(rg.NodeInputs):
         tick: int = rg.src(rg.Clock.tick)
@@ -301,17 +284,21 @@ class Logger(rg.Node):
 def build_system(
     initial_state: tuple[float, float, float] = INITIAL_STATE,
 ) -> rg.PhasedReactiveSystem:
-    """Build and compile the phase graph of the parking controller."""
+    """Wire the nodes into phases and compile the phase graph."""
+    # 3. Scenario: the initial pose enters the plant here.
     robot = RobotODE(initial_state=initial_state)
+    # 1. Plant
     plant = rg.ODESystem(nodes=(robot,), dt=DT, backend="casadi", method="cvodes")
-    estimator = ModeEstimator()
-    turn_to_goal = TurnToGoalController()
-    drive = DriveController()
-    final_turn = FinalTurnController()
-    hold = HoldController()
-    actuator = Actuator()
-    logger = Logger()
-
+    # 2. Supervisor
+    estimator = ModeEstimator(dt=CONTROL_DT)
+    turn_to_goal = TurnToGoalController(dt=CONTROL_DT)
+    drive = DriveController(dt=CONTROL_DT)
+    final_turn = FinalTurnController(dt=CONTROL_DT)
+    hold = HoldController(dt=CONTROL_DT)
+    actuator = Actuator(dt=CONTROL_DT)
+    # 4. Logging
+    logger = Logger(dt=CONTROL_DT)
+    # Phases and guards
     at_goal = rg.V(estimator.State.at_goal)
     facing = rg.V(estimator.State.facing)
     heading_zero = rg.V(estimator.State.heading_zero)
@@ -327,9 +314,17 @@ def build_system(
             ),
             is_initial=True,
         ),
-        rg.Phase("turn_to_goal", nodes=(turn_to_goal, actuator), transitions=(rg.Goto("plant"),)),
+        rg.Phase(
+            "turn_to_goal",
+            nodes=(turn_to_goal, actuator),
+            transitions=(rg.Goto("plant"),),
+        ),
         rg.Phase("drive", nodes=(drive, actuator), transitions=(rg.Goto("plant"),)),
-        rg.Phase("final_turn", nodes=(final_turn, actuator), transitions=(rg.Goto("plant"),)),
+        rg.Phase(
+            "final_turn",
+            nodes=(final_turn, actuator),
+            transitions=(rg.Goto("plant"),),
+        ),
         rg.Phase("hold", nodes=(hold, actuator), transitions=(rg.Goto("plant"),)),
         rg.Phase("plant", nodes=(plant,), transitions=(rg.Goto("log"),)),
         rg.Phase("log", nodes=(logger,), transitions=(rg.Goto(rg.terminate),)),
@@ -340,7 +335,7 @@ def build_system(
 def run(
     initial_state: tuple[float, float, float] = INITIAL_STATE,
     *,
-    steps: int = 800,
+    steps: int = DEFAULT_STEPS,
 ) -> list[LoggerSample]:
     """Run the closed loop and return the logged samples."""
     system = build_system(initial_state=initial_state)
@@ -348,114 +343,8 @@ def run(
     return cast(list[LoggerSample], system.read(Logger.State.history))
 
 
-BRANCHES = ("turn_to_goal", "drive", "final_turn")
-
-
-def branch_colors() -> dict[str, str]:
-    """Colours of the guarded branches, shared by the phase graph and the ribbon."""
-    series = figstyle.theme().series
-    return {"turn_to_goal": series[7], "drive": series[1], "final_turn": series[2]}
-
-
-def _along_path(xs: list[float], ys: list[float], fractions: tuple[float, ...]) -> list[int]:
-    """Sample indices at the given fractions of the path length."""
-    steps = np.hypot(np.diff(xs), np.diff(ys))
-    length = np.concatenate([[0.0], np.cumsum(steps)])
-    return [int(np.searchsorted(length, fraction * length[-1])) for fraction in fractions]
-
-
-def draw(
-    system: rg.PhasedReactiveSystem,
-    samples: list[LoggerSample],
-    initial_state: tuple[float, float, float] = INITIAL_STATE,
-) -> Figure:
-    """Phase graph, top view of the manoeuvre, and state and command histories."""
-    th = figstyle.theme()
-    colors = branch_colors()
-    blue, violet = th.series[0], th.series[6]
-    times = [sample[1] for sample in samples]
-    branches = [MODE_NAMES[sample[7]] for sample in samples]
-    xs = [initial_state[0]] + [sample[2] for sample in samples]
-    ys = [initial_state[1]] + [sample[3] for sample in samples]
-    headings = [initial_state[2]] + [sample[4] for sample in samples]
-
-    board = figstyle.storyboard(system, side="top", plot_height=4.5, colors=colors)
-    left, right = board.plots.subfigures(1, 2, width_ratios=[1.0, 1.55])
-
-    map_ax = left.subplots()
-    figstyle.trajectory(map_ax, xs, ys, blue)
-    for index in _along_path(xs, ys, (0.0, 0.14, 0.38, 0.62, 0.86)):
-        figstyle.robot(map_ax, xs[index], ys[index], headings[index], blue, size=0.21, ghost=True)
-    figstyle.robot(map_ax, xs[-1], ys[-1], headings[-1], blue, size=0.21)
-    figstyle.ring(map_ax, 0.0, 0.0, text="goal", offset=(8.0, -8.0))
-    map_ax.annotate(
-        "start",
-        xy=(xs[0], ys[0]),
-        xytext=(-9.0, 5.0),
-        textcoords="offset points",
-        ha="right",
-        fontsize=7.5,
-        color=th.ink2,
-    )
-    figstyle.plane(map_ax, "Top view")
-
-    ribbon, distance_ax, angle_ax, v_ax, omega_ax = right.subplots(
-        5, 1, sharex=True, height_ratios=[0.11, 1.0, 1.0, 0.9, 0.9]
-    )
-    patches = figstyle.phase_ribbon(ribbon, times, branches, colors)
-    figstyle.legend(ribbon, handles=patches)
-    figstyle.phase_bands((distance_ax, angle_ax, v_ax, omega_ax), times, branches, colors)
-
-    distance_ax.plot(times, np.hypot(xs[1:], ys[1:]), color=blue)
-    figstyle.title(distance_ax, "Distance to the goal", unit="metres")
-
-    moving = [index for index, name in enumerate(branches) if name in ("turn_to_goal", "drive")]
-    angle_ax.plot(
-        [times[index] for index in moving],
-        [bearing_error(xs[index + 1], ys[index + 1], headings[index + 1]) for index in moving],
-        color=blue,
-        label="bearing error",
-    )
-    angle_ax.plot(times, [_wrap(theta) for theta in headings[1:]], color=violet, label="heading")
-    figstyle.title(angle_ax, "Angles", unit="radians")
-    figstyle.legend(angle_ax)
-
-    v_ax.plot(times, [sample[5] for sample in samples], color=blue)
-    figstyle.reference_line(v_ax, V_MAX, "speed limit", above=False)
-    v_ax.set_ylim(-0.08, V_MAX * 1.12)
-    figstyle.title(v_ax, "Commanded speed", unit="metres per second")
-
-    omega_ax.plot(times, [sample[6] for sample in samples], color=violet)
-    figstyle.reference_line(omega_ax, OMEGA_MAX, "rate limit", above=False)
-    figstyle.reference_line(omega_ax, -OMEGA_MAX, "rate limit")
-    omega_ax.set_ylim(-OMEGA_MAX * 1.15, OMEGA_MAX * 1.15)
-    figstyle.title(omega_ax, "Commanded turn rate", unit="radians per second")
-    omega_ax.set_xlabel("time (seconds)")
-    omega_ax.set_xlim(times[0], times[-1])
-    return board.fig
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Run the three-wheeled robot parking example.")
-    parser.add_argument("--steps", type=int, default=800)
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=Path("docs/assets/examples/robots/three_wheeled_robot.svg"),
-    )
-    args = parser.parse_args()
-
-    system = build_system()
-    report = system.compile_report
-    print(f"compile_ok = {report.ok}, verified = {report.verified}")
-    print(
-        "phase schedules: "
-        + " | ".join(f"{name}={schedule}" for name, schedule in report.phase_schedules.items())
-    )
-    system.run(args.steps)
-    samples = cast(list[LoggerSample], system.read(Logger.State.history))
-    figstyle.save(lambda: draw(system, samples), args.output)
-
+def print_result(samples: list[LoggerSample], output_dir: Path) -> None:
+    """Print the final pose, command extrema and time spent in every mode."""
     final = samples[-1]
     counts = {name: 0 for name in MODE_NAMES}
     for sample in samples:
@@ -466,7 +355,7 @@ def main() -> None:
     print(f"steps = {len(samples)}, dt = {DT} s")
     print(f"final pose = (x={final[2]:.6f}, y={final[3]:.6f}, theta={final[4]:.6f})")
     print(f"final position error = {math.hypot(final[2], final[3]):.6f} m")
-    print(f"final heading error = {abs(_wrap(final[4])):.6f} rad")
+    print(f"final heading error = {abs(wrap(final[4])):.6f} rad")
     print(f"largest speed command = {max(abs(sample[5]) for sample in samples):.3f} m/s")
     print(f"largest turn-rate command = {max(abs(sample[6]) for sample in samples):.3f} rad/s")
     if parked is not None:
@@ -474,7 +363,27 @@ def main() -> None:
     print("ticks per mode:")
     for name in MODE_NAMES:
         print(f"  {name:<12s} {counts[name]}")
-    print(f"figure = {args.output}")
+    print(f"figure = {output_dir / 'three_wheeled_robot.svg'}")
+
+
+@dataclass(frozen=True)
+class Options:
+    """Run the three-wheeled robot parking example."""
+
+    steps: int = DEFAULT_STEPS
+    """Number of ticks."""
+    output_dir: Path = Path("docs/assets/examples/three_wheeled_robot")
+    """Where the figure, the structure graph and the animation are written."""
+
+
+def main() -> None:
+    options = cli.parse(Options)
+    system = build_system()
+    console.print_compile_summary(system)
+    system.run(options.steps)
+    samples = cast(list[LoggerSample], system.read(Logger.State.history))
+    figures.save_parking(system, samples, options.output_dir, initial_state=INITIAL_STATE)
+    print_result(samples, options.output_dir)
 
 
 if __name__ == "__main__":

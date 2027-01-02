@@ -1,0 +1,107 @@
+{
+  "allowed_statuses": [
+    "cutoff",
+    "error",
+    "ok",
+    "skipped_after_cutoff"
+  ],
+  "config_ids": [
+    "nodes_N10",
+    "nodes_N30",
+    "nodes_N100",
+    "nodes_N300",
+    "nodes_N1000",
+    "nodes_N3000",
+    "phases_P2",
+    "phases_P4",
+    "phases_P8",
+    "phases_P16",
+    "phases_P32",
+    "phases_P64",
+    "phases_P128",
+    "phases_P256",
+    "scc_K2",
+    "scc_K4",
+    "scc_K8",
+    "scc_K16",
+    "scc_K32",
+    "scc_K64",
+    "scc_depth_d2",
+    "scc_depth_d4",
+    "scc_depth_d8",
+    "scc_depth_d16",
+    "scc_depth_d32",
+    "scc_depth_d64",
+    "ode_M2",
+    "ode_M4",
+    "ode_M8",
+    "ode_M16",
+    "ode_M32",
+    "ode_M64",
+    "ode_M128",
+    "ode_M256"
+  ],
+  "config_required_keys": [
+    "config",
+    "status"
+  ],
+  "config_spec_required_keys": [
+    "id",
+    "scenario",
+    "parameter",
+    "label"
+  ],
+  "ok_config_required_keys": [
+    "config",
+    "status",
+    "ticks_per_repeat",
+    "repeats",
+    "summary",
+    "compile_report",
+    "rss"
+  ],
+  "repeat_required_keys": [
+    "model_build_s",
+    "compile_total_s",
+    "check_nodes_s",
+    "check_c1_s",
+    "check_c3_s",
+    "check_c2star_s",
+    "check_continuous_s",
+    "check_other_s",
+    "tick_s",
+    "reference_tick_s",
+    "overhead_factor",
+    "tick_samples",
+    "compile_peak_mb",
+    "tick_peak_mb"
+  ],
+  "required_top_level": [
+    "configs",
+    "derived_metrics",
+    "machine",
+    "timing_notes",
+    "versions"
+  ],
+  "summary_required_keys": [
+    "model_build_s",
+    "compile_total_s",
+    "check_nodes_s",
+    "check_c1_s",
+    "check_c3_s",
+    "check_c2star_s",
+    "check_continuous_s",
+    "check_other_s",
+    "tick_s",
+    "reference_tick_s",
+    "overhead_factor",
+    "compile_peak_mb",
+    "tick_peak_mb"
+  ],
+  "summary_stat_keys": [
+    "median",
+    "q1",
+    "q3",
+    "iqr"
+  ]
+}

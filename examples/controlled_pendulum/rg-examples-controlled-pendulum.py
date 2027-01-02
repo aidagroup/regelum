@@ -157,7 +157,7 @@ def _(run):
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
 
-    from examples.controlled_pendulum.standalone import build_system, draw
+    from examples.controlled_pendulum.controlled_pendulum import build_system, draw
 
     samples = run()
     fig = draw(build_system(), samples)

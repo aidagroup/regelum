@@ -16,8 +16,9 @@ pytest.importorskip("optax")
 
 import regelum as rg  # noqa: E402
 from examples.rl import td3_jax  # noqa: E402
-from examples.rl.environment import EpisodeLog, Plant, Task  # noqa: E402
-from examples.rl.replay import ReplayBuffer  # noqa: E402
+from examples.rl.common.environment import EpisodeLog, Plant, Task  # noqa: E402
+from examples.rl.common.evaluation import evaluate  # noqa: E402
+from examples.rl.common.replay import ReplayBuffer  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -117,3 +118,12 @@ def test_import_does_not_import_torch() -> None:
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "ok"
+
+
+def test_td3_jax_greedy_evaluation() -> None:
+    system = _td3_jax("pendulum")
+    system.run(20)
+    rollout = evaluate(system, "pendulum", "TD3-JAX", seed=0)
+    assert len(rollout.states) == rollout.length + 1
+    assert all(len(state) == 2 for state in rollout.states)
+    assert np.all(np.isfinite(np.asarray(rollout.states)))

@@ -1,5 +1,79 @@
 # Changelog
 
+## 0.5.1 (2027-01-02)
+
+### Added
+
+- `examples/rl/calf.py` and `examples/rl/nominal.py`: CALF (Critic Monotone
+  Envelope) on top of TD3 as a phased reactive system with a nominal policy,
+  a critic certificate and a guarded choice between the learned and nominal
+  actions; the nominal policies, goal distances, fallback sets and task
+  constants of the seven benchmarks are ported from `aidagroup/calf-envelope`,
+  and every run logs the share of steps on which the nominal policy acted.
+  New documentation page `docs/examples/rl_calf.md`.
+- `examples/rl/presets.py`: one per-benchmark table of budgets, seeds and
+  hyperparameters selected by `--benchmark` for TD3, TD3-JAX, SAC, PPO and
+  CALF; command-line flags override any field and `--smoke` keeps the short
+  smoke run.
+- `examples/rl/report.py --paper-pdf`: the single-column 3.45 in vector PDF
+  with the seven learning-curve panels (return and success, four algorithms)
+  and the 7 x 4 success matrix.
+- `examples/robots/underwater_vehicle.py`: a vehicle that detours around a
+  contaminated zone and surfaces under a boat, with a documentation page.
+- `examples/paper_benchmarks`: the measurements of the paper with a lock file
+  and one command, and a documentation page.
+- `examples/utils/scenery.py`: backdrops, vehicles and trails shared by the
+  animations.
+
+### Changed
+
+- `examples/rl`: CALF joins TD3, SAC and PPO on the seven benchmarks; the
+  benchmark report, results table, learning curves (return over the last 50
+  episodes and frozen-learner goal-reaching rate; 7 x 4) and rollout gallery
+  cover the four algorithms. The runs use the settings of the Critic Monotone
+  Envelope paper (TD3/SAC/CALF 1.5e6 steps, SAC fixed `alpha = 0.2`, PPO 5e6
+  steps, TD3 warm-up 25 000) for the cells where the paper settings reach the
+  goal, and the tuned successful runs for the others, marked `(tuned)`.
+  Training evaluates the frozen learner at every checkpoint (50 fixed initial
+  states, 10x longer episodes, CALF with the frozen-critic decision rule) and
+  logs the nominal-policy share of steps; the nominal policy alone is evaluated
+  on 500 episodes and shown as a row of the table and a dashed line in the
+  return panels. PPO gains options for observation and reward normalisation,
+  reward standardisation, hidden size, activation, initial
+  log-standard-deviation, action squashing and bootstrapping through
+  truncation.
+- Animations: illustrated scenes for the pendulums, the robots and the seven
+  learning benchmarks. Every loop plays at a stated speed (for example "4x slow
+  motion") and ends soon after the motion does.
+- `examples/rl`: the contaminated zone of the underwater vehicle is drawn as the
+  parabola of the model.
+
+- Examples: one layout for every example (numbered sections: nodes, then
+  `build_system`, then a short `main`), with figures and animations in a
+  per-package `figures.py` and shared helpers in `examples/utils/`
+  (`figstyle`, `animation`, `console`, `cli`). `examples/figstyle.py` moved to
+  `examples/utils/figstyle.py`.
+- Examples take their options through `tyro` dataclasses; `tyro` and `pillow`
+  are in the new `examples` dependency group.
+- Every example writes a light and a dark GIF, shown at the top of its
+  documentation page, the language examples (`instance_connect`,
+  `xcos_loop_resolving`, `compile_checks`) included; pages follow one story
+  (what and why, sources, structure, steps, result), and every Result section
+  states what was run.
+- `xcos_loop_resolving`: the option `--ticks` is now `--steps`, as in the other
+  examples.
+- `two_inverter_static_droop`: the three-phase and PI helper math moved to
+  `three_phase.py`; the run prints the droop frequency of every load segment.
+- `examples/robots`: the angle and bound helpers shared by the robot modules are
+  in `geometry.py`.
+- `examples/rl`: shared modules under `examples/rl/common/`; TD3, SAC and PPO
+  are node listings plus `build_system`.
+- Compile-check examples print outcomes from `system.compile_report` instead of
+  literal strings.
+- Renamed `free_pendulum/standalone.py`, `controlled_pendulum/standalone.py`,
+  `two_inverter_static_droop/standalone.py` and
+  `xcos_loop_resolving/rg_reproduce_scilab.py` after their packages.
+
 ## 0.5.0 (2026-12-21)
 
 ### Added

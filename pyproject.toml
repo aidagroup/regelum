@@ -73,6 +73,10 @@ jax = [
     "jax>=0.4.30",
     "optax>=0.2",
 ]
+examples = [
+    "pillow>=10",
+    "tyro>=1.0",
+]
 
 [tool.ruff]
 line-length = 100
@@ -88,3 +92,6 @@ error-on-warning = true
 
 [tool.ty.environment]
 python-version = "3.10"
+
+[tool.uv]
+default-groups = ["dev", "examples"]

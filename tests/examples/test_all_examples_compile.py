@@ -13,19 +13,20 @@ from examples.compile_checks.c2star_split_writes import build_system as build_sp
 from examples.compile_checks.c3_c2star_checks import build_c2star_system
 from examples.compile_checks.complex_c3_partition import build_ok_system as build_c3_partition
 from examples.compile_checks.complex_safety_loop import build_ok_system as build_safety_loop
-from examples.controlled_pendulum.standalone import (
+from examples.controlled_pendulum.controlled_pendulum import (
     build_system as build_controlled_pendulum,
 )
-from examples.free_pendulum.standalone import build_system as build_free_pendulum
+from examples.free_pendulum.free_pendulum import build_system as build_free_pendulum
 from examples.instance_connect.instance_connect import build_system as build_instance_connect
 from examples.robots.multi_robot import build_system as build_multi_robot
 from examples.robots.omnibot import build_system as build_omnibot
 from examples.robots.three_wheeled_robot import build_system as build_three_wheeled_robot
-from examples.two_inverter_static_droop.standalone import (
+from examples.robots.underwater_vehicle import build_system as build_underwater_vehicle
+from examples.two_inverter_static_droop.two_inverter_static_droop import (
     build_system as build_two_inverter,
 )
 from examples.video_player.video_player import build_system as build_video_player
-from examples.xcos_loop_resolving.rg_reproduce_scilab import (
+from examples.xcos_loop_resolving.xcos_loop_resolving import (
     build_system as build_xcos_feedback,
 )
 
@@ -49,6 +50,7 @@ EXAMPLE_BUILDERS: list[tuple[str, Callable[[], rg.PhasedReactiveSystem]]] = [
     ("omnibot", build_omnibot),
     ("three_wheeled_robot", build_three_wheeled_robot),
     ("two_inverter_static_droop", build_two_inverter),
+    ("underwater_vehicle", build_underwater_vehicle),
     ("video_player", build_video_player),
     ("xcos_loop_resolving", build_xcos_feedback),
 ]

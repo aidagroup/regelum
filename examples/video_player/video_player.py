@@ -1,51 +1,40 @@
 """Adaptive-bitrate video player as a feedback control loop.
 
-Each tick the player asks one question: do I have enough buffered video to
-keep playing at the current quality?  If yes, the short branch just plays the
-next chunk.  If no, the long branch first lowers the target bitrate, then
-plays.  Buffer and bitrate persist across ticks, so the branching pattern is
-driven by the closed loop between the network, the buffer, and the policy.
+Each tick the player samples the network bandwidth, checks whether the buffer
+will run out within a stall horizon, optionally drops the target bitrate one
+rung down the ladder, and then downloads and plays the next chunk.  Buffer and
+bitrate persist across ticks, so the branching pattern is driven by the closed
+loop between the network, the buffer, and the policy.
 
-Phase graph::
+Steps (the sections of this file and of the documentation page):
 
-    measure (init) -> decide -+-[healthy]--> play -> bottom
-                              |
-                              +-[stalling]-> drop_quality -> play -> bottom
+1. Network          - Network
+2. Buffer           - Decoder, MediaSession
+3. Bitrate controller - QualityPolicy, BitrateController
+4. Logging          - Logger
 """
 
 from __future__ import annotations
 
-import argparse
-import sys
-from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from matplotlib.axes import Axes
-from matplotlib.figure import Figure
-
 import regelum as rg
+from examples.utils import cli, console
+from examples.video_player import figures
 
-if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-from examples import figstyle
-
-TICK_DT_SECONDS = 1.0
-BITRATE_LADDER_KBPS = (240, 480, 720, 1080, 2160)
-TOP_BITRATE_KBPS = BITRATE_LADDER_KBPS[-1]
-STALL_HORIZON_SECONDS = 4.0
-DEFAULT_STEPS = 30
-DEFAULT_OUTPUT = Path("docs/assets/examples/video_player/video_player.svg")
-
-
-def _trim_yticks(ax: Axes) -> None:
-    low, high = ax.get_ylim()
-    ax.set_yticks([tick for tick in ax.get_yticks() if low <= tick <= high])
+# ---------------------------------------------------------------------------
+# 1. Network
+# ---------------------------------------------------------------------------
+HIGH_BANDWIDTH_KBPS = 2400.0  # kbps, fast link of the schedule
+MEDIUM_BANDWIDTH_KBPS = 1100.0  # kbps, partly recovered link
+SLOW_BANDWIDTH_KBPS = 600.0  # kbps, slow link in the middle of the run
+DEFAULT_STEPS = 30  # ticks of the default run, one pass over the schedule
 
 
 class Network(rg.Node):
-    """Stochastic-looking but deterministic bandwidth model.
+    """Deterministic bandwidth schedule.
 
     Drops to a slow link in the middle of the run so the policy has to react,
     then recovers so the buffer can refill.  The schedule is fixed to keep the
@@ -56,18 +45,68 @@ class Network(rg.Node):
         tick: int = rg.src(rg.Clock.tick)
 
     class State(rg.NodeState):
-        bandwidth_kbps: float = rg.var(init=float(TOP_BITRATE_KBPS))
+        bandwidth_kbps: float = rg.var(init=HIGH_BANDWIDTH_KBPS)
 
     def update(self, inputs: Inputs) -> State:
         if inputs.tick < 6:
-            value = 2400.0
+            value = HIGH_BANDWIDTH_KBPS
         elif inputs.tick < 14:
-            value = 600.0
+            value = SLOW_BANDWIDTH_KBPS
         elif inputs.tick < 22:
-            value = 1100.0
+            value = MEDIUM_BANDWIDTH_KBPS
         else:
-            value = 2400.0
+            value = HIGH_BANDWIDTH_KBPS
         return self.State(bandwidth_kbps=value)
+
+
+# ---------------------------------------------------------------------------
+# 2. Buffer
+# ---------------------------------------------------------------------------
+TICK_DT_SECONDS = 1.0  # s, length of one tick
+INITIAL_BUFFER_SECONDS = 10.0  # s of video, initial playback buffer
+
+
+class Decoder(rg.Node):
+    """Models how many seconds of video can be downloaded in one tick.
+
+    With ``bandwidth_kbps`` of throughput and a video encoded at
+    ``bitrate_kbps``, one wall-second of downloading produces
+    ``bandwidth / bitrate`` seconds of playable content.
+    """
+
+    class Inputs(rg.NodeInputs):
+        bandwidth_kbps: float = rg.src(Network.State.bandwidth_kbps)
+        bitrate_kbps: int = rg.src(lambda: BitrateController.State.value)
+
+    class State(rg.NodeState):
+        fetched_seconds: float
+
+    def update(self, inputs: Inputs) -> State:
+        bitrate = max(inputs.bitrate_kbps, 1)
+        return self.State(fetched_seconds=inputs.bandwidth_kbps / bitrate * TICK_DT_SECONDS)
+
+
+class MediaSession(rg.Node):
+    """The plant.  Buffer fills with newly fetched video, drains with playback."""
+
+    class Inputs(rg.NodeInputs):
+        previous: float = rg.src(lambda: MediaSession.State.buffer_seconds)
+        fetched: float = rg.src(Decoder.State.fetched_seconds)
+
+    class State(rg.NodeState):
+        buffer_seconds: float = rg.var(init=INITIAL_BUFFER_SECONDS)
+
+    def update(self, inputs: Inputs) -> State:
+        next_buffer = inputs.previous + inputs.fetched - TICK_DT_SECONDS
+        return self.State(buffer_seconds=max(0.0, next_buffer))
+
+
+# ---------------------------------------------------------------------------
+# 3. Bitrate controller
+# ---------------------------------------------------------------------------
+BITRATE_LADDER_KBPS = (240, 480, 720, 1080, 2160)  # kbps, offered bitrates, low to high
+TOP_BITRATE_KBPS = BITRATE_LADDER_KBPS[-1]  # kbps, initial target bitrate
+STALL_HORIZON_SECONDS = 4.0  # s, buffer drain time that triggers a quality drop
 
 
 class QualityPolicy(rg.Node):
@@ -113,39 +152,9 @@ class BitrateController(rg.Node):
         return self.State(value=BITRATE_LADDER_KBPS[next_index])
 
 
-class Decoder(rg.Node):
-    """Models how many seconds of video can be downloaded in one tick.
-
-    With ``bandwidth_kbps`` of throughput and a video encoded at
-    ``bitrate_kbps``, one wall-second of downloading produces
-    ``bandwidth / bitrate`` seconds of playable content.
-    """
-
-    class Inputs(rg.NodeInputs):
-        bandwidth_kbps: float = rg.src(Network.State.bandwidth_kbps)
-        bitrate_kbps: int = rg.src(lambda: BitrateController.State.value)
-
-    class State(rg.NodeState):
-        fetched_seconds: float
-
-    def update(self, inputs: Inputs) -> State:
-        bitrate = max(inputs.bitrate_kbps, 1)
-        return self.State(fetched_seconds=inputs.bandwidth_kbps / bitrate * TICK_DT_SECONDS)
-
-
-class MediaSession(rg.Node):
-    """The plant.  Buffer fills with newly fetched video, drains with playback."""
-
-    class Inputs(rg.NodeInputs):
-        previous: float = rg.src(lambda: MediaSession.State.buffer_seconds)
-        fetched: float = rg.src(Decoder.State.fetched_seconds)
-
-    class State(rg.NodeState):
-        buffer_seconds: float = rg.var(init=10.0)
-
-    def update(self, inputs: Inputs) -> State:
-        next_buffer = inputs.previous + inputs.fetched - TICK_DT_SECONDS
-        return self.State(buffer_seconds=max(0.0, next_buffer))
+# ---------------------------------------------------------------------------
+# 4. Logging
+# ---------------------------------------------------------------------------
 
 
 class Logger(rg.Node):
@@ -177,13 +186,19 @@ class Logger(rg.Node):
 
 
 def build_system() -> rg.PhasedReactiveSystem:
+    """Wire the player nodes into phases and the guarded branch."""
+    # 1. Network
     network = Network()
-    policy = QualityPolicy()
-    controller = BitrateController()
+    # 2. Buffer
     decoder = Decoder()
     session = MediaSession()
+    # 3. Bitrate controller
+    policy = QualityPolicy()
+    controller = BitrateController()
+    # 4. Logging
     logger = Logger()
 
+    # Phases and guards
     return rg.PhasedReactiveSystem(
         phases=[
             rg.Phase(
@@ -214,85 +229,50 @@ def build_system() -> rg.PhasedReactiveSystem:
     )
 
 
-def draw(system: rg.PhasedReactiveSystem, history: Sequence[Logger.Sample]) -> Figure:
-    """Phase graph, branch ribbon and the logged run signals of the player."""
-    th = figstyle.theme()
-    colors = {"drop_quality": th.series[7]}
-    ticks = [index + 1 for index in range(len(history))]
-    buffers = [sample[3] for sample in history]
-    bitrates = [sample[2] for sample in history]
-    bandwidths = [sample[1] for sample in history]
-    branches = ["drop_quality" if sample[4] else "play" for sample in history]
-
-    board = figstyle.storyboard(system, side="left", plot_height=4.0, colors=colors)
-    ribbon, buffer_ax, rate_ax = board.plots.subplots(
-        3, 1, sharex=True, height_ratios=[0.11, 1.0, 1.0]
-    )
-    patches = figstyle.phase_ribbon(ribbon, ticks, branches, colors)
-    figstyle.legend(ribbon, handles=patches)
-    signal_axes = (buffer_ax, rate_ax)
-    figstyle.phase_bands(signal_axes, ticks, branches, colors)
-
-    buffer_ax.plot(ticks, buffers, color=th.series[0])
-    buffer_ax.set_ylim(0.0, max(max(buffers), STALL_HORIZON_SECONDS) * 1.1)
-    figstyle.reference_line(buffer_ax, STALL_HORIZON_SECONDS, "stall horizon")
-    figstyle.title(buffer_ax, "Buffer level", unit="seconds of video")
-    _trim_yticks(buffer_ax)
-
-    rate_ax.plot(ticks, bandwidths, color=th.series[0], label="bandwidth")
-    rate_ax.step(
-        ticks,
-        bitrates,
-        where="post",
-        color=th.ink,
-        linewidth=1.1,
-        label="target bitrate",
-    )
-    figstyle.title(rate_ax, "Bandwidth and target bitrate", unit="kbps")
-    figstyle.legend(rate_ax)
-    _trim_yticks(rate_ax)
-    rate_ax.set_xticks(range(5, ticks[-1] + 1, 5))
-    rate_ax.set_xlabel("tick")
-    rate_ax.set_xlim(ticks[0] - 0.5, ticks[-1] + 0.5)
-    return board.fig
+def run(system: rg.PhasedReactiveSystem, steps: int = DEFAULT_STEPS) -> list[Logger.Sample]:
+    """Run the player for ``steps`` ticks and return the logged samples."""
+    system.run(steps)
+    return cast(list[Logger.Sample], system.read(Logger.State.history))
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Run the adaptive-bitrate video player example.")
-    parser.add_argument("--steps", type=int, default=DEFAULT_STEPS)
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    args = parser.parse_args()
-
-    system = build_system()
-    report = system.compile_report
-    print(f"compile_ok = {report.ok}, verified = {report.verified}")
-    print(
-        "phase schedules: "
-        + " | ".join(
-            f"{name}={schedule}" for name, schedule in system.compile_report.phase_schedules.items()
-        )
-    )
+def print_result(history: list[Logger.Sample], output_dir: Path) -> None:
+    """Print one row per tick and the figure path."""
     print()
     print("tick | bw(kbps) | bitrate | buffer(s) | stall? | path")
     print("-----+----------+---------+-----------+--------+----------------------")
-    for _ in range(args.steps):
-        records = system.step()
-        path_phases: list[str] = []
-        for record in records:
-            if not path_phases or path_phases[-1] != record.phase:
-                path_phases.append(record.phase)
-        path = " -> ".join(path_phases)
-        snapshot = system.snapshot()
+    for tick, bandwidth, bitrate, buffer_seconds, stalling in history:
+        path = (
+            "measure -> decide -> drop_quality -> play" if stalling else "measure -> decide -> play"
+        )
         print(
-            f"{system.read(rg.Clock.tick):4d} | "
-            f"{snapshot['Network.bandwidth_kbps']:8.0f} | "
-            f"{snapshot['BitrateController.value']:7d} | "
-            f"{snapshot['MediaSession.buffer_seconds']:9.2f} | "
-            f"{str(snapshot['QualityPolicy.stalling']):>6} | "
+            f"{tick + 1:4d} | "
+            f"{bandwidth:8.0f} | "
+            f"{bitrate:7d} | "
+            f"{buffer_seconds:9.2f} | "
+            f"{str(stalling):>6} | "
             f"{path}"
         )
-    history = cast(list[Logger.Sample], system.snapshot()["Logger.history"])
-    figstyle.save(lambda: draw(system, history), args.output)
+    print()
+    print(f"figure = {output_dir / 'video_player.svg'}")
+
+
+@dataclass(frozen=True)
+class Options:
+    """Run the adaptive-bitrate video player example."""
+
+    steps: int = DEFAULT_STEPS
+    """Number of ticks."""
+    output_dir: Path = Path("docs/assets/examples/video_player")
+    """Where the figure, the structure graph and the animation are written."""
+
+
+def main() -> None:
+    options = cli.parse(Options)
+    system = build_system()
+    console.print_compile_summary(system)
+    history = run(system, options.steps)
+    figures.save_all(system, history, options.output_dir)
+    print_result(history, options.output_dir)
 
 
 if __name__ == "__main__":
