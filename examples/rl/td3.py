@@ -28,6 +28,7 @@ compiler derives the order ``BatchSampler -> QLearner`` and
 from __future__ import annotations
 
 import copy
+import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Annotated
@@ -41,12 +42,13 @@ import regelum as rg
 from examples.rl.benchmarks import Benchmark, make_benchmark
 from examples.rl.common import figures
 from examples.rl.common.environment import Episode, EpisodeLog, Plant, Task, episode_boundary
-from examples.rl.common.evaluation import evaluate
+from examples.rl.common.evaluation import evaluate, make_checkpoint_evaluator
 from examples.rl.common.networks import TDActor as Actor
 from examples.rl.common.networks import TDTwinQ as TwinQ
 from examples.rl.common.networks import polyak_update
 from examples.rl.common.replay import Batch, BatchSampler, ReplayBuffer
 from examples.rl.common.training import train
+from examples.rl.presets import resolve_run
 from examples.utils import cli, console
 
 
@@ -362,6 +364,12 @@ class Options:
         default_factory=lambda: TD3Config(learning_starts=200)
     )
     """Hyperparameters, named as in CleanRL; the default learning_starts is shortened for the smoke run."""
+    smoke: bool = False
+    """Force the short smoke run even when other flags are present."""
+    eval_every: int = 50000
+    """Ticks between frozen-learner goal-reaching checks (0 disables them)."""
+    eval_episodes: int = 50
+    """Number of fixed initial states of each checkpoint evaluation."""
     report_every: int = 10_000
     """Print the running return every this many ticks."""
     output_dir: Path = Path("outputs/rl_td3")
@@ -371,19 +379,31 @@ class Options:
 
 
 def main() -> None:
+    argv = sys.argv[1:]
     options = cli.parse(Options)
     torch.set_num_threads(2)
+    seed, total_steps, config = options.seed, options.total_steps, options.config
+    if not (options.smoke or not argv):
+        seed, total_steps, config = resolve_run("td3", options.benchmark, options, argv, config)
 
-    system = build_system(options.benchmark, seed=options.seed, config=options.config)
+    system = build_system(options.benchmark, seed=seed, config=config)
     console.print_compile_summary(system)
     result = train(
         system,
         algorithm="TD3",
         benchmark=options.benchmark,
-        seed=options.seed,
-        total_steps=options.total_steps,
+        seed=seed,
+        total_steps=total_steps,
         report_every=options.report_every,
-        learning_starts=options.config.learning_starts,
+        evaluator=(
+            make_checkpoint_evaluator(
+                system, options.benchmark, "TD3", episodes=options.eval_episodes
+            )
+            if options.eval_every > 0
+            else None
+        ),
+        eval_every=options.eval_every if options.eval_every > 0 else None,
+        learning_starts=config.learning_starts,
     )
     result = replace(result, rollout=evaluate(system, options.benchmark, "TD3"))
     print()

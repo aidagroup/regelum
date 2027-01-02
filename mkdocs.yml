@@ -85,6 +85,7 @@ nav:
           - TD3: examples/rl_td3.md
           - SAC: examples/rl_sac.md
           - PPO: examples/rl_ppo.md
+          - CALF: examples/rl_calf.md
           - Benchmarks: examples/rl_benchmarks.md
       - Networks and Clusters:
           - DDoS Detection and Mitigation: examples/ddos_detection.md

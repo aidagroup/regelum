@@ -32,6 +32,7 @@ exceeds ``target_kl``.
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Annotated
@@ -45,10 +46,11 @@ import regelum as rg
 from examples.rl.benchmarks import Benchmark, make_benchmark
 from examples.rl.common import figures
 from examples.rl.common.environment import Episode, EpisodeLog, Plant, Task, episode_boundary
-from examples.rl.common.evaluation import evaluate
+from examples.rl.common.evaluation import evaluate, make_checkpoint_evaluator
 from examples.rl.common.networks import PPOAgent as Agent
 from examples.rl.common.replay import RolloutStorage
 from examples.rl.common.training import RunningMeanStd, train
+from examples.rl.presets import resolve_run
 from examples.utils import cli, console
 
 
@@ -86,6 +88,22 @@ class PPOConfig:
     """Gradient-norm clipping bound."""
     target_kl: float | None = None
     """Optional approximate-KL threshold for early exit."""
+    normalize_observation: bool = True
+    """Whether to normalise observations with running statistics."""
+    normalize_reward: bool = True
+    """Whether to normalise rewards by the running return standard deviation."""
+    standardize_reward: bool = False
+    """Subtract the running mean of the raw reward before dividing by the return std."""
+    hidden_size: int = 64
+    """Width of the hidden layers of the actor and the critic."""
+    log_std_init: float = 0.0
+    """Initial value of the state-independent policy log-standard-deviation."""
+    squash_actions: bool = False
+    """Whether to map the Gaussian sample through tanh (with the log-probability correction)."""
+    activation: str = "tanh"
+    """Activation of the hidden layers: tanh, relu or silu."""
+    bootstrap_on_truncation: bool = False
+    """Bootstrap the value through the time limit instead of treating truncation as terminal."""
 
     @property
     def num_iterations(self) -> int:
@@ -98,9 +116,12 @@ class PPOConfig:
 class ObservationNormalizer(rg.Node):
     """Normalises the plant observation with running statistics and clips it to ``[-10, 10]``."""
 
-    def __init__(self, observation_dim: int, *, name: str | None = None) -> None:
+    def __init__(
+        self, observation_dim: int, *, enabled: bool = True, name: str | None = None
+    ) -> None:
         super().__init__(name=name)
         self.observation_dim = observation_dim
+        self.enabled = enabled
 
     class Inputs(rg.NodeInputs):
         raw: np.ndarray = rg.src(Plant.State.observation)
@@ -112,6 +133,11 @@ class ObservationNormalizer(rg.Node):
         observation: np.ndarray = rg.var(init=lambda self: np.zeros(self.observation_dim))
 
     def update(self, inputs: Inputs, state: State) -> State:
+        if not self.enabled:
+            return self.State(
+                statistics=state.statistics,
+                observation=np.clip(np.asarray(inputs.raw, dtype=np.float64), -10.0, 10.0),
+            )
         statistics = state.statistics
         statistics.update(inputs.raw)
         normalized = (inputs.raw - statistics.mean) / np.sqrt(statistics.var + 1e-8)
@@ -121,28 +147,53 @@ class ObservationNormalizer(rg.Node):
 class RewardNormalizer(rg.Node):
     """Scales the reward by the running standard deviation of the discounted return."""
 
-    def __init__(self, gamma: float, *, name: str | None = None) -> None:
-        super().__init__(name=name)
-        self.gamma = gamma
-
     class Inputs(rg.NodeInputs):
         raw: float = rg.src(Task.State.reward)
         done: bool = rg.src(Episode.State.done)
 
     class State(rg.NodeState):
         statistics: RunningMeanStd = rg.var(init=RunningMeanStd)
+        reward_statistics: RunningMeanStd = rg.var(init=RunningMeanStd)
         discounted_return: float = rg.var(init=0.0)
         reward: float = rg.var(init=0.0)
 
+    def __init__(
+        self,
+        gamma: float,
+        *,
+        enabled: bool = True,
+        standardize: bool = False,
+        name: str | None = None,
+    ) -> None:
+        super().__init__(name=name)
+        self.gamma = gamma
+        self.enabled = enabled
+        self.standardize = standardize
+
     def update(self, inputs: Inputs, state: State) -> State:
+        if not self.enabled:
+            return self.State(
+                statistics=state.statistics,
+                reward_statistics=state.reward_statistics,
+                discounted_return=0.0 if inputs.done else state.discounted_return,
+                reward=float(inputs.raw),
+            )
         statistics = state.statistics
         discounted_return = state.discounted_return * self.gamma + inputs.raw
         statistics.update(discounted_return)
-        reward = inputs.raw / float(np.sqrt(statistics.var + 1e-8))
+        reward_statistics = state.reward_statistics
+        if self.standardize:
+            reward_statistics.update(inputs.raw)
+            value = (inputs.raw - float(reward_statistics.mean)) / float(
+                np.sqrt(reward_statistics.var + 1e-8)
+            )
+        else:
+            value = inputs.raw / float(np.sqrt(statistics.var + 1e-8))
         return self.State(
             statistics=statistics,
+            reward_statistics=reward_statistics,
             discounted_return=0.0 if inputs.done else discounted_return,
-            reward=float(np.clip(reward, -10.0, 10.0)),
+            reward=float(np.clip(value, -10.0, 10.0)),
         )
 
 
@@ -176,9 +227,13 @@ class Controller(rg.Node):
             observation = torch.as_tensor(inputs.observation, dtype=torch.float32).unsqueeze(0)
             action, log_prob, _, value = inputs.agent.get_action_and_value(observation)
         raw_action = action.squeeze(0).numpy().astype(np.float64)
+        if getattr(inputs.agent, "squash_actions", False):
+            mapped = np.tanh(raw_action)
+        else:
+            mapped = np.clip(raw_action, -1.0, 1.0)
         return self.State(
             raw_action=raw_action,
-            action=self.bias + self.scale * np.clip(raw_action, -1.0, 1.0),
+            action=self.bias + self.scale * mapped,
             log_prob=log_prob.item(),
             value=value.item(),
         )
@@ -191,12 +246,19 @@ class Rollout(rg.Node):
     """Collects the transitions of the current policy and raises ``full`` after ``num_steps``."""
 
     def __init__(
-        self, num_steps: int, observation_dim: int, action_dim: int, *, name: str | None = None
+        self,
+        num_steps: int,
+        observation_dim: int,
+        action_dim: int,
+        *,
+        bootstrap_on_truncation: bool = False,
+        name: str | None = None,
     ) -> None:
         super().__init__(name=name)
         self.num_steps = num_steps
         self.observation_dim = observation_dim
         self.action_dim = action_dim
+        self.bootstrap_on_truncation = bootstrap_on_truncation
 
     class Inputs(rg.NodeInputs):
         observation: np.ndarray = rg.src(ObservationNormalizer.State.observation)
@@ -205,6 +267,7 @@ class Rollout(rg.Node):
         value: float = rg.src(Controller.State.value)
         reward: float = rg.src(RewardNormalizer.State.reward)
         done: bool = rg.src(Episode.State.done)
+        truncated: bool = rg.src(Episode.State.truncated)
 
     class State(rg.NodeState):
         storage: RolloutStorage = rg.var(
@@ -222,7 +285,8 @@ class Rollout(rg.Node):
         storage.log_probs[i] = inputs.log_prob
         storage.values[i] = inputs.value
         storage.rewards[i] = inputs.reward
-        storage.ends[i] = float(inputs.done)
+        ended = inputs.done and not (self.bootstrap_on_truncation and inputs.truncated)
+        storage.ends[i] = float(ended)
         full = i + 1 == self.num_steps
         return self.State(
             storage=storage, position=i + 1, full=full, iteration=state.iteration + int(full)
@@ -400,19 +464,36 @@ def build_system(
         benchmark = make_benchmark(benchmark)
     config = config or PPOConfig()
     torch.manual_seed(seed)
-    agent = Agent(benchmark)
+    agent = Agent(
+        benchmark,
+        hidden_size=config.hidden_size,
+        log_std_init=config.log_std_init,
+        squash_actions=config.squash_actions,
+        activation=config.activation,
+    )
 
     # 1. Environment
     plant = Plant(benchmark, seed=seed)
     task = Task(benchmark)
     episode = Episode(benchmark.max_episode_steps)
     episode_log = EpisodeLog()
-    observation_normalizer = ObservationNormalizer(benchmark.observation_dim)
-    reward_normalizer = RewardNormalizer(config.gamma)
+    observation_normalizer = ObservationNormalizer(
+        benchmark.observation_dim, enabled=config.normalize_observation
+    )
+    reward_normalizer = RewardNormalizer(
+        config.gamma,
+        enabled=config.normalize_reward,
+        standardize=config.standardize_reward,
+    )
     # 2. Agent
     controller = Controller(benchmark)
     # 3. Training
-    rollout = Rollout(config.num_steps, benchmark.observation_dim, benchmark.action_dim)
+    rollout = Rollout(
+        config.num_steps,
+        benchmark.observation_dim,
+        benchmark.action_dim,
+        bootstrap_on_truncation=config.bootstrap_on_truncation,
+    )
     advantage = Advantage(config.gamma, config.gae_lambda)
     learner = PPOLearner(agent, config, seed=seed + 1)
     # 4. What we get
@@ -472,6 +553,12 @@ class Options:
     """Seed of the plant, PyTorch, the policy and the minibatch sampler."""
     config: Annotated[PPOConfig, tyro.conf.OmitArgPrefixes] = field(default_factory=PPOConfig)
     """Hyperparameters, named as in CleanRL; total_timesteps is taken from --total-steps."""
+    smoke: bool = False
+    """Force the short smoke run even when other flags are present."""
+    eval_every: int = 250000
+    """Ticks between frozen-learner goal-reaching checks (0 disables them)."""
+    eval_episodes: int = 50
+    """Number of fixed initial states of each checkpoint evaluation."""
     report_every: int = 10_000
     """Print the running return every this many ticks."""
     output_dir: Path = Path("outputs/rl_ppo")
@@ -481,19 +568,30 @@ class Options:
 
 
 def main() -> None:
+    argv = sys.argv[1:]
     options = cli.parse(Options)
     torch.set_num_threads(2)
-
-    config = replace(options.config, total_timesteps=options.total_steps)
-    system = build_system(options.benchmark, seed=options.seed, config=config)
+    seed, total_steps, config = options.seed, options.total_steps, options.config
+    if not (options.smoke or not argv):
+        seed, total_steps, config = resolve_run("ppo", options.benchmark, options, argv, config)
+    config = replace(config, total_timesteps=total_steps)
+    system = build_system(options.benchmark, seed=seed, config=config)
     console.print_compile_summary(system)
     result = train(
         system,
         algorithm="PPO",
         benchmark=options.benchmark,
-        seed=options.seed,
-        total_steps=options.total_steps,
+        seed=seed,
+        total_steps=total_steps,
         report_every=options.report_every,
+        evaluator=(
+            make_checkpoint_evaluator(
+                system, options.benchmark, "PPO", episodes=options.eval_episodes
+            )
+            if options.eval_every > 0
+            else None
+        ),
+        eval_every=options.eval_every if options.eval_every > 0 else None,
     )
     result = replace(result, rollout=evaluate(system, options.benchmark, "PPO"))
     print()

@@ -31,6 +31,8 @@ its ``policy_frequency`` compensating steps becomes a chain of
 from __future__ import annotations
 
 import copy
+import os
+import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Annotated
@@ -44,11 +46,12 @@ import regelum as rg
 from examples.rl.benchmarks import Benchmark, make_benchmark
 from examples.rl.common import figures
 from examples.rl.common.environment import Episode, EpisodeLog, Plant, Task, episode_boundary
-from examples.rl.common.evaluation import evaluate
+from examples.rl.common.evaluation import evaluate, make_checkpoint_evaluator
 from examples.rl.common.networks import SACActor as Actor
 from examples.rl.common.networks import SACTwinQ as TwinQ
 from examples.rl.common.replay import Batch, BatchSampler, ReplayBuffer
 from examples.rl.common.training import train
+from examples.rl.presets import resolve_run
 from examples.utils import cli, console
 
 
@@ -74,8 +77,10 @@ class SACConfig:
     """Critic updates per actor update."""
     alpha: float = 0.2
     """Entropy coefficient used when autotune is false."""
-    autotune: bool = True
-    """Tune the entropy coefficient towards the target entropy."""
+    autotune: bool = False
+    """Tune the entropy coefficient towards the target entropy (the paper uses a fixed alpha)."""
+    log_prob_action_scale: bool = True
+    """Include the action scale in the tanh log-probability correction (as the paper)."""
     log_every: int = 1_000
     """Ticks between training-log samples."""
 
@@ -285,6 +290,7 @@ def build_system(
     config = config or SACConfig()
     torch.manual_seed(seed)
     actor = Actor(benchmark)
+    actor.log_prob_action_scale = config.log_prob_action_scale
     critic = TwinQ(benchmark)
 
     # 1. Environment
@@ -370,6 +376,12 @@ class Options:
         default_factory=lambda: SACConfig(learning_starts=200)
     )
     """Hyperparameters, named as in CleanRL; the default learning_starts is shortened for the smoke run."""
+    smoke: bool = False
+    """Force the short smoke run even when other flags are present."""
+    eval_every: int = 50000
+    """Ticks between frozen-learner goal-reaching checks (0 disables them)."""
+    eval_episodes: int = 50
+    """Number of fixed initial states of each checkpoint evaluation."""
     report_every: int = 10_000
     """Print the running return every this many ticks."""
     output_dir: Path = Path("outputs/rl_sac")
@@ -379,19 +391,31 @@ class Options:
 
 
 def main() -> None:
+    argv = sys.argv[1:]
     options = cli.parse(Options)
-    torch.set_num_threads(2)
+    torch.set_num_threads(int(os.environ.get("REGELUM_NUM_THREADS", "2")))
+    seed, total_steps, config = options.seed, options.total_steps, options.config
+    if not (options.smoke or not argv):
+        seed, total_steps, config = resolve_run("sac", options.benchmark, options, argv, config)
 
-    system = build_system(options.benchmark, seed=options.seed, config=options.config)
+    system = build_system(options.benchmark, seed=seed, config=config)
     console.print_compile_summary(system)
     result = train(
         system,
         algorithm="SAC",
         benchmark=options.benchmark,
-        seed=options.seed,
-        total_steps=options.total_steps,
+        seed=seed,
+        total_steps=total_steps,
         report_every=options.report_every,
-        learning_starts=options.config.learning_starts,
+        evaluator=(
+            make_checkpoint_evaluator(
+                system, options.benchmark, "SAC", episodes=options.eval_episodes
+            )
+            if options.eval_every > 0
+            else None
+        ),
+        eval_every=options.eval_every if options.eval_every > 0 else None,
+        learning_starts=config.learning_starts,
     )
     result = replace(result, rollout=evaluate(system, options.benchmark, "SAC"))
     print()

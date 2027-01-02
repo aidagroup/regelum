@@ -17,12 +17,16 @@ Critic Monotone Envelope paper (`aidagroup/calf-envelope`).
 uv run --group torch python -m examples.rl.td3
 uv run --group torch python -m examples.rl.sac
 uv run --group torch python -m examples.rl.ppo
+uv run --group torch python -m examples.rl.calf
 uv run --group jax python -m examples.rl.td3_jax
 uv run --group torch --group jax python -m examples.rl.report
 ```
 
-The algorithm modules are `td3.py`, `td3_jax.py`, `sac.py` and `ppo.py`; the
-shared nodes, networks, evaluation and drawing live in `common/`, the still
-numpy benchmark problems in `benchmarks/`, and the report in `report.py`.
-Documentation: `docs/examples/rl.md` (overview), `rl_td3.md`, `rl_sac.md`,
-`rl_ppo.md` and `rl_benchmarks.md`.
+The algorithm modules are `td3.py`, `td3_jax.py`, `sac.py`, `ppo.py` and
+`calf.py` (TD3 on top of the Critic Monotone Envelope); `nominal.py` ports the
+nominal policies of the seven benchmarks, `presets.py` holds the per-benchmark
+budgets and hyperparameters selected by `--benchmark`, the shared nodes,
+networks, evaluation and drawing live in `common/`, the still numpy benchmark
+problems in `benchmarks/`, and the report in `report.py`. Documentation:
+`docs/examples/rl.md` (overview), `rl_td3.md`, `rl_sac.md`, `rl_ppo.md`,
+`rl_calf.md` and `rl_benchmarks.md`.

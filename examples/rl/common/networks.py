@@ -99,7 +99,11 @@ class SACActor(nn.Module):
         x_t = normal.rsample()
         y_t = torch.tanh(x_t)
         action = y_t * self.action_scale + self.action_bias
-        log_prob = normal.log_prob(x_t) - torch.log(1.0 - y_t.pow(2) + 1e-6)
+        if getattr(self, "log_prob_action_scale", True):
+            correction = self.action_scale * (1.0 - y_t.pow(2)) + 1e-6
+        else:
+            correction = 1.0 - y_t.pow(2) + 1e-6
+        log_prob = normal.log_prob(x_t) - torch.log(correction)
         return action, log_prob.sum(1, keepdim=True)
 
 
@@ -146,24 +150,40 @@ def layer_init(layer: nn.Linear, std: float = float(np.sqrt(2.0)), bias: float =
 class PPOAgent(nn.Module):
     """Gaussian policy with a state-independent log-std, and a value function."""
 
-    def __init__(self, benchmark: Benchmark) -> None:
+    def __init__(
+        self,
+        benchmark: Benchmark,
+        hidden_size: int = 64,
+        log_std_init: float = 0.0,
+        squash_actions: bool = False,
+        activation: str = "tanh",
+    ) -> None:
         super().__init__()
         observation_dim, action_dim = benchmark.observation_dim, benchmark.action_dim
+        self.squash_actions = squash_actions
+        if activation == "tanh":
+            nonlinear: nn.Module = nn.Tanh()
+        elif activation == "relu":
+            nonlinear = nn.ReLU()
+        elif activation == "silu":
+            nonlinear = nn.SiLU()
+        else:
+            raise ValueError(f"unknown activation {activation!r}")
         self.critic = nn.Sequential(
-            layer_init(nn.Linear(observation_dim, 64)),
-            nn.Tanh(),
-            layer_init(nn.Linear(64, 64)),
-            nn.Tanh(),
-            layer_init(nn.Linear(64, 1), std=1.0),
+            layer_init(nn.Linear(observation_dim, hidden_size)),
+            nonlinear,
+            layer_init(nn.Linear(hidden_size, hidden_size)),
+            nn.Tanh() if activation == "tanh" else type(nonlinear)(),
+            layer_init(nn.Linear(hidden_size, 1), std=1.0),
         )
         self.actor_mean = nn.Sequential(
-            layer_init(nn.Linear(observation_dim, 64)),
-            nn.Tanh(),
-            layer_init(nn.Linear(64, 64)),
-            nn.Tanh(),
-            layer_init(nn.Linear(64, action_dim), std=0.01),
+            layer_init(nn.Linear(observation_dim, hidden_size)),
+            nonlinear,
+            layer_init(nn.Linear(hidden_size, hidden_size)),
+            nn.Tanh() if activation == "tanh" else type(nonlinear)(),
+            layer_init(nn.Linear(hidden_size, action_dim), std=0.01),
         )
-        self.actor_logstd = nn.Parameter(torch.zeros(1, action_dim))
+        self.actor_logstd = nn.Parameter(torch.full((1, action_dim), float(log_std_init)))
 
     def get_value(self, observation: torch.Tensor) -> torch.Tensor:
         return self.critic(observation)
@@ -176,9 +196,13 @@ class PPOAgent(nn.Module):
         distribution = torch.distributions.Normal(mean, std)
         if action is None:
             action = distribution.sample()
+        log_prob = distribution.log_prob(action).sum(1)
+        if self.squash_actions:
+            squashed = torch.tanh(action)
+            log_prob = log_prob - torch.log(1.0 - squashed.pow(2) + 1e-6).sum(1)
         return (
             action,
-            distribution.log_prob(action).sum(1),
+            log_prob,
             distribution.entropy().sum(1),
             self.critic(observation),
         )

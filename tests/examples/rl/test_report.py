@@ -31,7 +31,10 @@ def test_run_roundtrip_and_table(tmp_path: Path) -> None:
     loaded = load_result(path)
     assert loaded == RUN
     table = report.table({("pendulum", "TD3"): RUN})
-    assert "| Pendulum | TD3 | 100 | 1 | -10.0 | -10.0 | 0.0 | 2 | 50 |" in table
+    assert (
+        "| Pendulum | TD3 (tuned) | 100 | 1 | -10.0 | -10.0 | 0.0 | 2 | 50 | -10.0 | 0.00 | - |"
+        in table
+    )
 
 
 def test_load_result_accepts_old_payload_without_learning_starts(tmp_path: Path) -> None:

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import asdict, dataclass
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +13,15 @@ import numpy as np
 import regelum as rg
 from examples.rl.common.environment import EpisodeLog, EpisodeRecord
 from examples.rl.common.evaluation import Rollout
+
+
+@dataclass(frozen=True)
+class EvaluationRecord:
+    """Goal-reaching check of the frozen learner at one checkpoint."""
+
+    tick: int
+    mean_return: float
+    success_rate: float
 
 
 @dataclass(frozen=True)
@@ -26,6 +36,10 @@ class TrainingResult:
     episodes: list[EpisodeRecord]
     learning_starts: int | None = None
     """Tick from which the update branch runs (off-policy algorithms)."""
+    nominal_share: float | None = None
+    """Share of training steps on which the nominal (fallback) policy acted (CALF)."""
+    evaluations: list[EvaluationRecord] = field(default_factory=list)
+    """Frozen-learner goal-reaching checks at the training checkpoints."""
     rollout: Rollout | None = None
     """Greedy rollout of the trained policy on a fresh episode."""
 
@@ -57,6 +71,8 @@ class TrainingResult:
             f"return, last {window:<4}= {self.mean_return(last=window):.2f}",
             f"success, last {window:<3}= {self.success_rate(window):.2f}",
         ]
+        if self.nominal_share is not None:
+            lines.append(f"nominal share    = {self.nominal_share:.4f}")
         if self.rollout is not None:
             lines += [
                 f"rollout length   = {self.rollout.length}",
@@ -77,9 +93,13 @@ class TrainingResult:
             "learning_starts": self.learning_starts,
             "episodes": [asdict(episode) for episode in self.episodes],
         }
+        if self.nominal_share is not None:
+            payload["nominal_share"] = self.nominal_share
+        if self.evaluations:
+            payload["evaluations"] = [asdict(record) for record in self.evaluations]
         if self.rollout is not None:
             payload["rollout"] = asdict(self.rollout)
-        path.write_text(json.dumps(payload, indent=1))
+        path.write_text(json.dumps(payload, separators=(",", ":")))
 
 
 def train(
@@ -91,14 +111,28 @@ def train(
     total_steps: int,
     report_every: int = 10_000,
     learning_starts: int | None = None,
+    evaluator: Callable[[int], EvaluationRecord] | None = None,
+    eval_every: int | None = None,
 ) -> TrainingResult:
     """Run ``total_steps`` ticks (one tick is one environment step) and collect the episodes."""
     start = time.perf_counter()
     done = 0
+    evaluations: list[EvaluationRecord] = []
     while done < total_steps:
         chunk = min(report_every, total_steps - done)
+        if eval_every and eval_every > 0 and evaluator is not None:
+            until_eval = eval_every - (done % eval_every)
+            if until_eval > 0:
+                chunk = min(chunk, until_eval)
         system.run(chunk)
         done += chunk
+        if eval_every and eval_every > 0 and done % eval_every == 0 and evaluator is not None:
+            evaluations.append(evaluator(done))
+            print(
+                f"checkpoint {done:>8} | eval goal rate {evaluations[-1].success_rate:.2f} | "
+                f"eval return {evaluations[-1].mean_return:.1f}",
+                flush=True,
+            )
         episodes = system.read(EpisodeLog.State.episodes)
         recent = [episode.episode_return for episode in episodes[-10:]]
         mean_recent = float(np.mean(recent)) if recent else float("nan")
@@ -106,6 +140,13 @@ def train(
         print(
             f"tick {done:>8} | episodes {len(episodes):>5} | "
             f"mean return (last 10) {mean_recent:>10.2f} | {elapsed:7.1f} s",
+            flush=True,
+        )
+    if eval_every and eval_every > 0 and evaluator is not None and total_steps % eval_every != 0:
+        evaluations.append(evaluator(total_steps))
+        print(
+            f"checkpoint {total_steps:>8} | eval goal rate {evaluations[-1].success_rate:.2f} | "
+            f"eval return {evaluations[-1].mean_return:.1f}",
             flush=True,
         )
     return TrainingResult(
@@ -116,6 +157,7 @@ def train(
         wall_time=time.perf_counter() - start,
         episodes=list(system.read(EpisodeLog.State.episodes)),
         learning_starts=learning_starts,
+        evaluations=evaluations,
     )
 
 
@@ -123,9 +165,11 @@ def load_result(path: Path) -> TrainingResult:
     """Read a training run written by :meth:`TrainingResult.save`."""
     payload = json.loads(Path(path).read_text())
     episodes = [EpisodeRecord(**record) for record in payload.pop("episodes")]
+    eval_payload = payload.pop("evaluations", [])
+    evaluations = [EvaluationRecord(**record) for record in eval_payload]
     rollout_payload = payload.pop("rollout", None)
     rollout = Rollout(**rollout_payload) if rollout_payload is not None else None
-    return TrainingResult(episodes=episodes, rollout=rollout, **payload)
+    return TrainingResult(episodes=episodes, evaluations=evaluations, rollout=rollout, **payload)
 
 
 def rolling_mean(values: np.ndarray, window: int) -> np.ndarray:

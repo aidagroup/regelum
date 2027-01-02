@@ -144,7 +144,7 @@ benchmark        = pendulum
 seed             = 1
 ticks            = 200000
 episodes         = 637
-wall time        = 1517.2 s (132 ticks/s)
+wall time        = 1862.1 s (107 ticks/s)
 return, first 10 = -4877.04
 return, last 10  = -214.95
 success, last 10 = 1.00
@@ -153,7 +153,7 @@ rollout return   = -310.92
 rollout success  = True
 ```
 
-The pendulum has a weak motor and has to be swung up by pumping energy. The first five episodes, with uniform random actions, run to the time limit of 1002 steps with returns between \(-4143\) and \(-4949\). The updates start at tick 5 000. In 200 000 ticks the mean episode return rises from \(-4877.04\) over the first ten episodes to \(-214.95\) over the last ten, and all of the last ten episodes end in the goal set. The greedy rollout swings the pendulum up in 159 steps (1.59 s) with return \(-310.92\). The figure at the top of the page is this rollout.
+The pendulum has a weak motor and has to be swung up by pumping energy. The first five episodes, with uniform random actions, run to the time limit of 1002 steps with returns between \(-4143\) and \(-4949\). The updates start at tick 5 000. In 200 000 ticks the mean episode return rises from \(-4877.04\) over the first ten episodes to \(-214.95\) over the last ten, and all of the last ten episodes end in the goal set; the last saved learner also reaches the goal in 50 of 50 evaluation episodes (goal rate 1.00, mean return -248.5). The greedy rollout swings the pendulum up in 159 steps (1.59 s) with return \(-310.92\). The figure at the top of the page is this rollout. This is a tuned cell: the 1.5e6-tick paper-settings seed 1 run reached only 0.50 goal rate, so the earlier successful 200 000-tick run (learning_starts 5 000) is kept and marked tuned in the benchmark table.
 
 The JAX implementation keeps the same phases, guards and node names and the same hyperparameters; its networks, jitted critic and actor steps are in `examples/rl/common/networks_jax.py`.
 
@@ -192,6 +192,8 @@ The page assets are produced only by `uv run --group torch --group jax python -m
 uv run --group torch python -m examples.rl.td3
 ```
 
+With flags present, `--benchmark NAME` selects the per-benchmark preset in `examples/rl/presets.py` (budget, seed and hyperparameters); explicit flags still override every field, and `--smoke` forces the short smoke run.
+
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--benchmark` | `pendulum` | Benchmark name: `pendulum`, `cartpole`, `two_tank`, `three_wheeled_robot`, `omnibot`, `lunar_lander` or `auv` |
@@ -208,6 +210,9 @@ uv run --group torch python -m examples.rl.td3
 | `--policy-frequency` | `2` | Critic steps per actor step |
 | `--noise-clip` | `0.5` | Clip of the target-policy noise |
 | `--log-every` | `1000` | Ticks between training-log samples |
+| `--smoke` | false | Force the short smoke run even when other flags are present |
+| `--eval-every` | `50000` | Ticks between frozen-learner goal-reaching checks (0 disables them) |
+| `--eval-episodes` | `50` | Fixed initial states per checkpoint evaluation (horizon is 10x the training episode length) |
 | `--report-every` | `10_000` | Ticks between printed running returns |
 | `--output-dir` | `outputs/rl_td3` (`outputs/rl_td3_jax` for `td3_jax`) | Directory of the smoke-run figure, structure graph and rollout GIF |
 | `--log` | none | Write the episode records and the rollout trajectory to this JSON file |

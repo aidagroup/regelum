@@ -148,7 +148,7 @@ benchmark        = omnibot
 seed             = 1
 ticks            = 300000
 episodes         = 1360
-wall time        = 318.4 s (942 ticks/s)
+wall time        = 397.0 s (756 ticks/s)
 return, first 10 = -2542.44
 return, last 10  = -16.20
 success, last 10 = 1.00
@@ -169,6 +169,8 @@ The page assets are produced only by `uv run --group torch --group jax python -m
 uv run --group torch python -m examples.rl.ppo
 ```
 
+With flags present, `--benchmark NAME` selects the per-benchmark preset in `examples/rl/presets.py` (budget, seed and hyperparameters); explicit flags still override every field, and `--smoke` forces the short smoke run.
+
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--benchmark` | `pendulum` | Benchmark name: `pendulum`, `cartpole`, `two_tank`, `three_wheeled_robot`, `omnibot`, `lunar_lander` or `auv` |
@@ -188,6 +190,17 @@ uv run --group torch python -m examples.rl.ppo
 | `--vf-coef` | `0.5` | Value-loss coefficient |
 | `--max-grad-norm` | `0.5` | Global gradient-norm clip |
 | `--target-kl` | none | Optional early-exit threshold of the approximate KL |
+| `--normalize-observation`, `--no-normalize-observation` | true | Running observation normalisation clipped to `[-10, 10]` |
+| `--normalize-reward`, `--no-normalize-reward` | true | Reward normalisation by the running return standard deviation |
+| `--standardize-reward` | false | Subtract the running mean of the raw reward before normalising |
+| `--hidden-size` | `64` | Hidden width of the actor and critic networks |
+| `--log-std-init` | `0.0` | Initial state-independent policy log-standard-deviation |
+| `--squash-actions` | false | Map the Gaussian sample through tanh with the log-probability correction |
+| `--activation` | `tanh` | Hidden activation: `tanh`, `relu` or `silu` |
+| `--bootstrap-on-truncation` | false | Bootstrap the value through the time limit instead of treating truncation as terminal |
+| `--smoke` | false | Force the short smoke run even when other flags are present |
+| `--eval-every` | `250000` | Ticks between frozen-learner goal-reaching checks (0 disables them) |
+| `--eval-episodes` | `50` | Fixed initial states per checkpoint evaluation (horizon is 10x the training episode length) |
 | `--report-every` | `10_000` | Ticks between printed running returns |
 | `--output-dir` | `outputs/rl_ppo` | Directory of the smoke-run figure, structure graph and rollout GIF |
 | `--log` | none | Write the episode records and the rollout trajectory to this JSON file |

@@ -4,6 +4,20 @@
 
 ### Added
 
+- `examples/rl/calf.py` and `examples/rl/nominal.py`: CALF (Critic Monotone
+  Envelope) on top of TD3 as a phased reactive system with a nominal policy,
+  a critic certificate and a guarded choice between the learned and nominal
+  actions; the nominal policies, goal distances, fallback sets and task
+  constants of the seven benchmarks are ported from `aidagroup/calf-envelope`,
+  and every run logs the share of steps on which the nominal policy acted.
+  New documentation page `docs/examples/rl_calf.md`.
+- `examples/rl/presets.py`: one per-benchmark table of budgets, seeds and
+  hyperparameters selected by `--benchmark` for TD3, TD3-JAX, SAC, PPO and
+  CALF; command-line flags override any field and `--smoke` keeps the short
+  smoke run.
+- `examples/rl/report.py --paper-pdf`: the single-column 3.45 in vector PDF
+  with the seven learning-curve panels (return and success, four algorithms)
+  and the 7 x 4 success matrix.
 - `examples/robots/underwater_vehicle.py`: a vehicle that detours around a
   contaminated zone and surfaces under a boat, with a documentation page.
 - `examples/paper_benchmarks`: the measurements of the paper with a lock file
@@ -13,12 +27,26 @@
 
 ### Changed
 
+- `examples/rl`: CALF joins TD3, SAC and PPO on the seven benchmarks; the
+  benchmark report, results table, learning curves (return over the last 50
+  episodes and frozen-learner goal-reaching rate; 7 x 4) and rollout gallery
+  cover the four algorithms. The runs use the settings of the Critic Monotone
+  Envelope paper (TD3/SAC/CALF 1.5e6 steps, SAC fixed `alpha = 0.2`, PPO 5e6
+  steps, TD3 warm-up 25 000) for the cells where the paper settings reach the
+  goal, and the tuned successful runs for the others, marked `(tuned)`.
+  Training evaluates the frozen learner at every checkpoint (50 fixed initial
+  states, 10x longer episodes, CALF with the frozen-critic decision rule) and
+  logs the nominal-policy share of steps; the nominal policy alone is evaluated
+  on 500 episodes and shown as a row of the table and a dashed line in the
+  return panels. PPO gains options for observation and reward normalisation,
+  reward standardisation, hidden size, activation, initial
+  log-standard-deviation, action squashing and bootstrapping through
+  truncation.
 - Animations: illustrated scenes for the pendulums, the robots and the seven
   learning benchmarks. Every loop plays at a stated speed (for example "4x slow
   motion") and ends soon after the motion does.
-- `examples/rl`: TD3 on the pendulum runs for 200 000 ticks and the underwater
-  vehicle for 400 000 (TD3, SAC) and 3 000 000 ticks (PPO); the contaminated
-  zone is drawn as the parabola of the model.
+- `examples/rl`: the contaminated zone of the underwater vehicle is drawn as the
+  parabola of the model.
 
 - Examples: one layout for every example (numbered sections: nodes, then
   `build_system`, then a short `main`), with figures and animations in a

@@ -102,11 +102,17 @@ in `examples/utils/`.
 
     Proximal Policy Optimization; the update epochs are a bounded loop unrolled into phases.
 
+-   [![CALF](../assets/examples/rl_calf/rl_calf.gif#only-light)![CALF](../assets/examples/rl_calf/rl_calf-dark.gif#only-dark)](rl_calf.md)
+
+    **[CALF](rl_calf.md)**
+
+    Critic Monotone Envelope on top of TD3: a nominal policy, a critic certificate and a guarded choice of the applied action.
+
 -   [![Benchmarks](../assets/examples/rl_benchmarks/rl_benchmarks.gif#only-light)![Benchmarks](../assets/examples/rl_benchmarks/rl_benchmarks-dark.gif#only-dark)](rl_benchmarks.md)
 
     **[Benchmarks](rl_benchmarks.md)**
 
-    Seven control problems and the runs of the three algorithms on them. Start with the [overview](rl.md).
+    Seven control problems and the runs of the four algorithms on them. Start with the [overview](rl.md).
 
 </div>
 

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import copy
 import os
+import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Annotated
@@ -65,6 +66,7 @@ from examples.rl.common.networks_jax import (  # noqa: E402
 )
 from examples.rl.common.replay import Batch, BatchSampler, ReplayBuffer  # noqa: E402
 from examples.rl.common.training import train  # noqa: E402
+from examples.rl.presets import resolve_run
 from examples.utils import cli, console  # noqa: E402
 
 
@@ -419,6 +421,8 @@ class Options:
         default_factory=lambda: TD3Config(learning_starts=200)
     )
     """Hyperparameters, named as in CleanRL; the default learning_starts is shortened for the smoke run."""
+    smoke: bool = False
+    """Force the short smoke run even when other flags are present."""
     report_every: int = 10_000
     """Print the running return every this many ticks."""
     output_dir: Path = Path("outputs/rl_td3_jax")
@@ -428,17 +432,21 @@ class Options:
 
 
 def main() -> None:
+    argv = sys.argv[1:]
     options = cli.parse(Options)
-    system = build_system(options.benchmark, seed=options.seed, config=options.config)
+    seed, total_steps, config = options.seed, options.total_steps, options.config
+    if not (options.smoke or not argv):
+        seed, total_steps, config = resolve_run("td3_jax", options.benchmark, options, argv, config)
+    system = build_system(options.benchmark, seed=seed, config=config)
     console.print_compile_summary(system)
     result = train(
         system,
         algorithm="TD3-JAX",
         benchmark=options.benchmark,
-        seed=options.seed,
-        total_steps=options.total_steps,
+        seed=seed,
+        total_steps=total_steps,
         report_every=options.report_every,
-        learning_starts=options.config.learning_starts,
+        learning_starts=config.learning_starts,
     )
     result = replace(result, rollout=evaluate(system, options.benchmark, "TD3-JAX"))
     print()

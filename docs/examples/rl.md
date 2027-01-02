@@ -7,13 +7,13 @@ The package `examples/rl` writes reinforcement-learning training loops as phased
 
 ## What this example shows
 
-We train TD3, SAC and PPO on the seven goal-reaching control problems of the Critic Monotone Envelope benchmark suite and record the result of every run. The plant, the task, the episode boundary, the replay buffer, the networks, the learner steps and the logger are nodes, and the guarded branches between them — warm-up or learning, critic-only or delayed actor update, rollout or update — are phases that the compiler proves exhaustive and terminating. One tick is one environment step; an episode boundary is a guarded branch to two ephemeral phases, so the training loop is the runtime itself.
+We train TD3, SAC and PPO, and CALF (the Critic Monotone Envelope on top of TD3), on the seven goal-reaching control problems of the Critic Monotone Envelope benchmark suite and record the result of every run. The plant, the task, the episode boundary, the replay buffer, the networks, the learner steps, the nominal policy, the critic certificate and the logger are nodes, and the guarded branches between them — warm-up or learning, critic-only or delayed actor update, rollout or update, learned or nominal action — are phases that the compiler proves exhaustive and terminating. One tick is one environment step; an episode boundary is a guarded branch to two ephemeral phases, so the training loop is the runtime itself.
 
 ## Where it comes from
 
 - S. Huang, R. F. J. Dossa, C. Ye, J. Braga, D. Chakraborty, K. Mehta, J. G. M. Araújo, "CleanRL: High-quality Single-file Implementations of Deep Reinforcement Learning Algorithms", Journal of Machine Learning Research 23(274):1-18, 2022. [JMLR](https://jmlr.org/papers/v23/21-1342.html) - the single-file implementations whose networks, hyperparameters and update rules are followed; exact files [td3_continuous_action.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/td3_continuous_action.py), [td3_continuous_action_jax.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/td3_continuous_action_jax.py), [sac_continuous_action.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/sac_continuous_action.py) and [ppo_continuous_action.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/ppo_continuous_action.py).
 - A. Raffin, A. Hill, A. Gleave, A. Kanervisto, M. Ernestus, N. Dormann, "Stable-Baselines3: Reliable Reinforcement Learning Implementations", Journal of Machine Learning Research 22(268):1-8, 2021. [JMLR](https://jmlr.org/papers/v22/20-1364.html) - the convention for the normalised action box and entropy target (SAC) and for bootstrapping through the time limit: the replay buffer stores `terminated`, not `truncated`.
-- A. Bolychev, G. Malaniya, P. Osinenko, "Critic Monotone Envelope for Assisting Reinforcement Learning Agents", SSRN Electronic Journal, 2026. [DOI](https://doi.org/10.2139/ssrn.6899837) - the seven benchmark tasks, their dynamics, costs, initial states, goal and failure sets and time limits. The implementation is in [aidagroup/calf-envelope](https://github.com/aidagroup/calf-envelope) under `code/calf_envelope/envs/`; the nominal policies of that package are not part of these examples.
+- A. Bolychev, G. Malaniya, P. Osinenko, "Critic Monotone Envelope for Assisting Reinforcement Learning Agents", SSRN Electronic Journal, 2026. [DOI](https://doi.org/10.2139/ssrn.6899837) - the seven benchmark tasks, their dynamics, costs, initial states, goal and failure sets and time limits, and the CALF decision rule with its nominal policies, fallback sets and per-task constants. The implementation is in [aidagroup/calf-envelope](https://github.com/aidagroup/calf-envelope) under `code/calf_envelope/`; the nominal policies and task constants are ported to `examples/rl/nominal.py` and `examples/rl/presets.py`.
 - G. Malaniya, A. Bolychev, P. Osinenko, "A Universal Policy Wrapper With Guarantees", IEEE Access, 2026. [DOI](https://doi.org/10.1109/ACCESS.2026.3747895) - the cart-pole swing-up, contaminated-zone AUV and treasure-collecting robot formulations (Appendix E.2-E.4), from which the corresponding `calf_envelope` modules are transcribed.
 - M. Towers et al., "Gymnasium: A Standard Interface for Reinforcement Learning Environments", arXiv:2407.17032, 2024. [arXiv](https://arxiv.org/abs/2407.17032) - the form of the pendulum observation and reward, and the running mean and variance update of Gymnasium's observation and reward normalisation wrappers used by PPO.
 - The phased-reactive formulation, the nodes `Plant`, `Task`, `Episode`, `EpisodeLog`, `ReplayBuffer` and `BatchSampler`, the learner nodes and their wiring are written for this example; no hardware results are reported.
@@ -74,26 +74,29 @@ The [benchmarks page](rl_benchmarks.md) describes the seven problems in detail a
 | `examples/rl/common/networks_jax.py` | the Flax networks and jitted critic and actor steps of TD3-JAX |
 | `examples/rl/common/training.py` | `train`, `TrainingResult`, the JSON log, the summary, `RunningMeanStd` |
 | `examples/rl/common/evaluation.py` | the greedy rollout of a trained policy on a fresh seeded episode |
-| `examples/rl/common/figures.py` | the training storyboard, the learning-curve report figure, the saved run assets |
+| `examples/rl/common/figures.py` | the training storyboard, the learning-curve report and paper figures, the saved run assets |
 | `examples/rl/common/render.py` | one drawing per benchmark and the rollout GIF scenes |
 | `examples/rl/benchmarks/` | the seven control problems in plain numpy, unchanged in dynamics |
-| `examples/rl/{td3,td3_jax,sac,ppo}.py` | one algorithm each: its nodes, `build_system`, `Options` and `main` |
-| `examples/rl/report.py` | the results table, learning curves, structure graphs, rollout GIFs and gallery |
+| `examples/rl/{td3,td3_jax,sac,ppo,calf}.py` | one algorithm each: its nodes, `build_system`, `Options` and `main` |
+| `examples/rl/nominal.py` | the nominal policies, goal distances and fallback sets of the seven benchmarks (ports of the CALF repository) |
+| `examples/rl/presets.py` | the per-benchmark budgets, seeds and hyperparameters selected by `--benchmark`, and the CALF task constants |
+| `examples/rl/report.py` | the results table, learning curves (return and success), structure graphs, rollout GIFs, gallery and the single-column paper PDF |
 
 ## Run it
 
-PyTorch and JAX are optional dependency groups of the repository; the Regelum core imports neither. The default run of each algorithm is a short smoke run under three minutes on a CPU, and it writes its smoke-run figure, structure graph and rollout GIF to `outputs/rl_td3`, `outputs/rl_td3_jax`, `outputs/rl_sac` or `outputs/rl_ppo` (`outputs/` is git-ignored); the full commands behind the results are on the algorithm pages.
+PyTorch and JAX are optional dependency groups of the repository; the Regelum core imports neither. The default run of each algorithm is a short smoke run under three minutes on a CPU, and it writes its smoke-run figure, structure graph and rollout GIF to `outputs/rl_td3`, `outputs/rl_td3_jax`, `outputs/rl_sac`, `outputs/rl_ppo` or `outputs/rl_calf` (`outputs/` is git-ignored); the full commands behind the results are on the algorithm pages. When flags are present, `--benchmark NAME` selects the per-benchmark preset from `examples/rl/presets.py` (budget, seed, hyperparameters and, for CALF, the task constants); the explicit flags still override every field, and `--smoke` forces the short smoke run.
 
 ```bash
 uv run --group torch python -m examples.rl.td3
 uv run --group jax python -m examples.rl.td3_jax
 uv run --group torch python -m examples.rl.sac
 uv run --group torch python -m examples.rl.ppo
+uv run --group torch python -m examples.rl.calf
 ```
 
 Every module prints the compile status and the phase schedules, the mean episode return while training, the summary and the greedy rollout at the end. `--output-dir DIR` redirects `<page>.svg`, `<page>_graph.svg` and `<page>.gif` with their dark twins; `--log FILE.json` saves the episode records and the rollout trajectory.
 
-The page assets under `docs/assets/examples/` are produced only by `examples.rl.report`, which rebuilds all figures, the table and the GIFs from `docs/assets/examples/rl_benchmarks/runs/`. A full-budget command with `--log` (for example `--total-steps 100000 --learning-starts 5000 --seed 1 --log docs/assets/examples/rl_benchmarks/runs/td3_pendulum.json` for TD3; the exact commands are on the algorithm pages) followed by the report regenerates them:
+The page assets under `docs/assets/examples/` are produced only by `examples.rl.report`, which rebuilds all figures, the table and the GIFs from `docs/assets/examples/rl_benchmarks/runs/`. A full-budget command with `--log` (for example `--benchmark pendulum --seed 1 --log docs/assets/examples/rl_benchmarks/runs/td3_pendulum.json` for TD3; the exact commands are on the algorithm pages) followed by the report regenerates them:
 
 ```bash
 uv run --group torch --group jax python -m examples.rl.report
@@ -101,12 +104,15 @@ uv run --group torch --group jax python -m examples.rl.report
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--benchmark` | `pendulum` | One of the seven benchmark names |
-| `--total-steps` | short (algorithm page) | Number of environment steps (ticks) |
-| `--seed` | `1` | Seed of the plant, the numerical library and the samplers |
+| `--benchmark` | `pendulum` | One of the seven benchmark names; selects the preset when other flags are present |
+| `--total-steps` | short (algorithm page) | Number of environment steps (ticks); the preset sets the saved-run budget |
+| `--seed` | `1` | Seed of the plant, the numerical library and the samplers; the preset gives the saved-run seed |
+| `--smoke` | false | Force the short smoke run even when other flags are present |
 | `--learning-starts` | shortened for the smoke run (TD3, TD3-JAX, SAC) | Tick from which updates run; CleanRL defaults stay in `TD3Config` and `SACConfig` |
 | `--output-dir` | `outputs/rl_td3`, `outputs/rl_td3_jax`, `outputs/rl_sac`, `outputs/rl_ppo` | Where the smoke-run figure, structure graph and rollout GIF are written |
 | `--log` | none | Write the episode records and the rollout trajectory to this JSON file |
+| `--eval-every` | `50_000` (PPO `250_000`) | Frozen-learner goal-reaching checks; 0 disables them |
+| `--eval-episodes` | `50` | Fixed initial states per checkpoint (horizon is 10x the training episode length) |
 | `--report-every` | `10_000` | Print the running return every this many ticks |
 
 ## Source code

@@ -1,6 +1,6 @@
 # SAC
 
-Soft Actor-Critic trains a stochastic policy that maximises the return together with the entropy of the policy, with automatic tuning of the entropy coefficient; the model follows CleanRL's `sac_continuous_action.py`.
+Soft Actor-Critic trains a stochastic policy that maximises the return together with the entropy of the policy; the model follows CleanRL's `sac_continuous_action.py`. The paper settings use a fixed entropy coefficient `alpha = 0.2`; automatic tuning is available with `--autotune` for the tuned cells.
 
 ![SAC on the pendulum benchmark](../assets/examples/rl_sac/rl_sac.gif#only-light)
 ![SAC on the pendulum benchmark](../assets/examples/rl_sac/rl_sac-dark.gif#only-dark)
@@ -109,7 +109,7 @@ a = a_{\mathrm{bias}} + s_a \tanh(x), \qquad x = \mu + \sigma \odot \epsilon, \q
 \]
 
 \[
-\log \pi_\theta(a \mid o) = \sum_{j} \left(\log \mathcal N(x_j; \mu_j, \sigma_j) - \log(1 - \tanh^2 x_j + 10^{-6})\right),
+\log \pi_\theta(a \mid o) = \sum_{j} \left(\log \mathcal N(x_j; \mu_j, \sigma_j) - \log\bigl(s_{a,j}(1 - \tanh^2 x_j) + 10^{-6}\bigr)\right),
 \]
 
 with \(s_a = (a_{\max} - a_{\min})/2\) and \(a_{\mathrm{bias}} = (a_{\max} + a_{\min})/2\). `TemperatureLearner` tunes \(\alpha = \exp(\ell)\) by gradient descent on
@@ -130,7 +130,7 @@ The key settings of `SACConfig` (CleanRL names) and of the full run are:
 
 | Setting | CleanRL default | Full run |
 | --- | ---: | ---: |
-| `total_timesteps` / `total_steps` | 1 000 000 | 100 000 |
+| `total_timesteps` / `total_steps` | 1 000 000 | 1 500 000 |
 | `buffer_size` | 1 000 000 | 1 000 000 |
 | `gamma` | 0.99 | 0.99 |
 | `tau` | 0.005 | 0.005 |
@@ -140,7 +140,7 @@ The key settings of `SACConfig` (CleanRL names) and of the full run are:
 | `q_lr` | \(1 \times 10^{-3}\) | \(1 \times 10^{-3}\) |
 | `policy_frequency` | 2 | 2 |
 | `alpha` | 0.2 | 0.2 |
-| `autotune` | true | true |
+| `autotune` | false (fixed `alpha = 0.2`) | fixed `alpha = 0.2` |
 | `log_every` | 1 000 | 1 000 |
 | `seed` | — | 1 |
 
@@ -150,10 +150,10 @@ The key settings of `SACConfig` (CleanRL names) and of the full run are:
 
 ## Result
 
-What was run: one full run on the pendulum benchmark (seed 1, 100 000 ticks, 5 000 warm-up ticks):
+What was run: one full paper-settings run on the pendulum benchmark (seed 1, 1 500 000 ticks, 5 000 warm-up ticks, fixed `alpha = 0.2`):
 
 ```bash
-uv run --group torch python -m examples.rl.sac --benchmark pendulum --total-steps 100000 --learning-starts 5000 --seed 1 \
+REGELUM_NUM_THREADS=8 OMP_NUM_THREADS=8 uv run --group torch python -m examples.rl.sac --benchmark pendulum --seed 1 \
     --log docs/assets/examples/rl_benchmarks/runs/sac_pendulum.json
 ```
 
@@ -164,28 +164,41 @@ uv run --group torch python -m examples.rl.sac --benchmark pendulum --total-step
 algorithm        = SAC
 benchmark        = pendulum
 seed             = 1
-ticks            = 100000
-episodes         = 228
-wall time        = 1397.8 s (72 ticks/s)
-return, first 10 = -4319.52
-return, last 10  = -232.25
+ticks            = 1500000
+episodes         = 14464
+wall time        = 14506.2 s (103 ticks/s)
+return, first 10 = -4317.98
+return, last 10  = -316.47
 success, last 10 = 1.00
-rollout length   = 174
-rollout return   = -308.80
+rollout length   = 119
+rollout return   = -312.27
 rollout success  = True
 ```
 
-The updates start at tick 5 000. In 100 000 ticks the mean episode return rises from \(-4319.52\) over the first ten episodes to \(-232.25\) over the last ten, and all of the last ten episodes end in the goal set; the greedy rollout reaches the goal set in 174 steps with return \(-308.80\). The run took 1398 s, 72 ticks per second, on a CPU shared with the other runs of the report. The figure at the top of the page is the rollout of this run.
+The updates start at tick 5 000. In 1 500 000 ticks the mean episode return rises from \(-4317.98\) over the first ten episodes to \(-316.47\) over the last ten (last-50 mean \(-306.0\)), and all of the last ten episodes end in the goal set. The last saved learner reaches the goal in 50 of 50 evaluation episodes with mean return -233.6; earlier checkpoints also have goal rate 1.00 from the first saved learner. The greedy rollout reaches the goal set in 119 steps with return \(-312.27\). The paper reports -402 ± 13 and goal rate 0.90 for SAC on the pendulum (10 seeds); this single seed reaches a better goal rate and a similar return. The run took 14 506 s, 103 ticks per second, on a CPU shared with the other runs of the report.
 
-## Run it
-
-The default run is a short smoke run: 1 200 ticks with `--learning-starts 200`, passing through every phase including an episode reset, then evaluating the greedy policy and writing the smoke-run figure, structure graph and rollout GIF to `outputs/rl_sac` (`outputs/` is git-ignored). These smoke-run pictures do not overwrite the page assets.
+Seven cells are marked tuned in the benchmark table: TD3 pendulum (200 000 ticks, warm-up 5 000), PPO pendulum (1M, `num_minibatches=64`), PPO cart-pole (1M, `gamma=0.95`), PPO omnibot (300 000), SAC cart-pole (200 000, autotune), SAC omnibot (100 000, autotune) and SAC three-wheeled robot (400 000, seed 2, `alpha = 0.05`). The tuned SAC omnibot and robot logs keep the earlier `log_prob_action_scale=False` correction; the paper-linked cells include the action scale in the correction, as in the source.
 
 The page assets are produced only by `uv run --group torch --group jax python -m examples.rl.report`, which rebuilds them from the saved JSON logs in `docs/assets/examples/rl_benchmarks/runs/`. To regenerate them, rerun the full-budget command of a run with `--log` (the command in the Result section saves to `docs/assets/examples/rl_benchmarks/runs/sac_pendulum.json`) and then run `examples.rl.report`.
 
 ```bash
 uv run --group torch python -m examples.rl.sac
 ```
+
+With flags present, `--benchmark NAME` selects the per-benchmark preset in `examples/rl/presets.py` (budget, seed and hyperparameters); explicit flags still override every field, and `--smoke` forces the short smoke run.
+## Run it
+
+The default run is a short smoke run: 1 200 ticks with `--learning-starts 200`, passing through every phase including an episode reset, then evaluating the greedy policy and writing the smoke-run figure, structure graph and rollout GIF to `outputs/rl_sac` (`outputs/` is git-ignored). These smoke-run pictures do not overwrite the page assets.
+
+The paper cells use fixed `alpha = 0.2`; the cart-pole, omnibot and three-wheeled-robot cells are marked tuned in the benchmark table. The tuned omnibot and robot runs keep the earlier `log_prob_action_scale=False` correction; the paper cells include the action scale in the correction, as in the source.
+
+The page assets are produced only by `uv run --group torch --group jax python -m examples.rl.report`, which rebuilds them from the saved JSON logs in `docs/assets/examples/rl_benchmarks/runs/`. To regenerate them, rerun the full-budget command of a run with `--log` (the command in the Result section saves to `docs/assets/examples/rl_benchmarks/runs/sac_pendulum.json`) and then run `examples.rl.report`.
+
+```bash
+uv run --group torch python -m examples.rl.sac
+```
+
+With flags present, `--benchmark NAME` selects the per-benchmark preset in `examples/rl/presets.py` (budget, seed and hyperparameters); explicit flags still override every field, and `--smoke` forces the short smoke run.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -201,8 +214,12 @@ uv run --group torch python -m examples.rl.sac
 | `--q-lr` | `0.001` | Adam learning rate of the critics and the temperature |
 | `--policy-frequency` | `2` | Critic steps per policy and temperature step |
 | `--alpha` | `0.2` | Entropy coefficient when `--no-autotune` |
-| `--autotune`, `--no-autotune` | true | Tune the entropy coefficient toward \(-\dim A\) |
+| `--autotune`, `--no-autotune` | false | Tune the entropy coefficient toward \(-\dim A\); the paper uses a fixed `alpha = 0.2` |
+| `--log-prob-action-scale`, `--no-log-prob-action-scale` | true | Include action scale in the tanh log-probability correction; paper cells use true, tuned omnibot/robot logs use false |
 | `--log-every` | `1000` | Ticks between training-log samples |
+| `--smoke` | false | Force the short smoke run even when other flags are present |
+| `--eval-every` | `50000` | Ticks between frozen-learner goal-reaching checks (0 disables them) |
+| `--eval-episodes` | `50` | Fixed initial states per checkpoint evaluation (horizon is 10x the training episode length) |
 | `--report-every` | `10_000` | Ticks between printed running returns |
 | `--output-dir` | `outputs/rl_sac` | Directory of the smoke-run figure, structure graph and rollout GIF |
 | `--log` | none | Write the episode records and the rollout trajectory to this JSON file |
