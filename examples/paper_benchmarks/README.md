@@ -40,4 +40,6 @@ under its license, GPL-3.0. All other files are under the MIT license of Regelum
 
 Python 3.13, Regelum 0.5.0, NumPy 2.5.5, SciPy 1.18.1, CasADi 3.8.2, Z3 5.5.0,
 Matplotlib 3.11.2; `uv.lock` pins all transitive dependencies. The stored results
-were measured on an AMD Ryzen Threadripper 3990X with 128 GB of memory.
+were measured on an AMD Ryzen Threadripper 3990X with 128 GB of memory. The package
+code (`src/regelum`) of release 0.5.1 is identical to that of 0.5.0, so the results
+apply to both releases.
