@@ -726,6 +726,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#paper-benchmarks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Paper benchmarks
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -988,6 +999,34 @@
   
   
     <li class="md-nav__item">
+      <a href="underwater_vehicle/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Underwater Vehicle
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="two_inverter_static_droop/" class="md-nav__link">
         
   
@@ -1185,6 +1224,34 @@
   
   
     <li class="md-nav__item">
+      <a href="rl_calf/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CALF
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="rl_benchmarks/" class="md-nav__link">
         
   
@@ -1361,6 +1428,34 @@
   
   
   
+    <li class="md-nav__item">
+      <a href="paper_benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Paper Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
     
     
     
@@ -1372,10 +1467,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_7" >
         
           
-          <label class="md-nav__link" for="__nav_3_6" id="__nav_3_6_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_3_7" id="__nav_3_7_label" tabindex="0">
             
   
   
@@ -1393,8 +1488,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_6">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_7">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1611,6 +1706,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#paper-benchmarks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Paper benchmarks
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1633,30 +1739,38 @@
 
 <h1 id="examples">Examples</h1>
 <p>Every example is a runnable module of the repository under <code>examples/</code>.
-It builds a phased reactive system, prints the compile report and the node
-schedule of every phase, runs the system, and draws its own figure.
-The phase graph in a figure is rendered from the compiled system, so the
-picture and the model are the same object.
-A coloured phase is a branch that a guard selects, and the same colour marks
-the ticks in which the branch ran.</p>
-<p>Run an example from a checkout of the repository:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>examples.cluster_autoscaling.cluster_autoscaling
+It builds a phased reactive system from a list of nodes, prints the compile
+report and the node schedule of every phase, runs the system, and writes the
+figures and the animation of its page.</p>
+<p>Every page tells the same story in the same order:</p>
+<ol>
+<li><strong>What this example shows</strong>: what we do and what result we want.</li>
+<li><strong>Where it comes from</strong>: the papers and code the model, environment or algorithm follows.</li>
+<li><strong>Structure</strong>: the phase graph drawn from the compiled system, with the nodes of every phase.</li>
+<li><strong>Steps</strong>: the plant and the controller, or the environment and the training, one subsection per section of the code.</li>
+<li><strong>Result</strong>: the animation, the figure and the numbers of a stated run.</li>
+</ol>
+<p>Run an example from a checkout of the repository; the options are listed on its
+page and by <code>--help</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>examples.robots.three_wheeled_robot
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>examples.robots.three_wheeled_robot<span class="w"> </span>--help
 </code></pre></div>
 <p>The examples that train neural networks use the optional dependency groups
-<code>torch</code> and <code>jax</code>; the Regelum library itself imports neither.</p>
+<code>torch</code> and <code>jax</code> (<code>uv run --group torch ...</code>); the Regelum library itself
+imports neither. Shared helpers (figure style, animations, command line) live
+in <code>examples/utils/</code>.</p>
 <h2 id="first-steps">First steps</h2>
 <div class="grid cards">
 <ul>
 <li>
-<p><a href="free_pendulum/"><img alt="Free pendulum" src="../assets/examples/pendulum/free_pendulum_response.svg#only-light" /><img alt="Free pendulum" src="../assets/examples/pendulum/free_pendulum_response-dark.svg#only-dark" /></a></p>
+<p><a href="free_pendulum/"><img alt="Free pendulum" src="../assets/examples/free_pendulum/free_pendulum.gif#only-light" /><img alt="Free pendulum" src="../assets/examples/free_pendulum/free_pendulum-dark.gif#only-dark" /></a></p>
 <p><strong><a href="free_pendulum/">Free pendulum</a></strong></p>
-<p>A continuous plant, an observer and a logger: the smallest system with a
-continuous phase.</p>
+<p>A pendulum without torque: a continuous plant, an observer and a logger, the smallest system with a continuous phase.</p>
 </li>
 <li>
-<p><a href="controlled_pendulum/"><img alt="Controlled pendulum" src="../assets/examples/pendulum/controlled_pendulum_response_torque4.svg#only-light" /><img alt="Controlled pendulum" src="../assets/examples/pendulum/controlled_pendulum_response_torque4-dark.svg#only-dark" /></a></p>
+<p><a href="controlled_pendulum/"><img alt="Controlled pendulum" src="../assets/examples/controlled_pendulum/controlled_pendulum.gif#only-light" /><img alt="Controlled pendulum" src="../assets/examples/controlled_pendulum/controlled_pendulum-dark.gif#only-dark" /></a></p>
 <p><strong><a href="controlled_pendulum/">Controlled pendulum</a></strong></p>
-<p>A sampled controller closes the loop around the continuous plant.</p>
+<p>A sampled PD controller with a torque limit swings the pendulum up and holds it upright.</p>
 </li>
 </ul>
 </div>
@@ -1664,26 +1778,29 @@ continuous phase.</p>
 <div class="grid cards">
 <ul>
 <li>
-<p><a href="three_wheeled_robot/"><img alt="Three-wheeled robot parking" src="../assets/examples/robots/three_wheeled_robot.svg#only-light" /><img alt="Three-wheeled robot parking" src="../assets/examples/robots/three_wheeled_robot-dark.svg#only-dark" /></a></p>
+<p><a href="three_wheeled_robot/"><img alt="Three-wheeled robot parking" src="../assets/examples/three_wheeled_robot/three_wheeled_robot.gif#only-light" /><img alt="Three-wheeled robot parking" src="../assets/examples/three_wheeled_robot/three_wheeled_robot-dark.gif#only-dark" /></a></p>
 <p><strong><a href="three_wheeled_robot/">Three-wheeled robot parking</a></strong></p>
-<p>A mode supervisor selects one of four controller phases in every tick.</p>
+<p>A mode supervisor selects one of four controller phases in every tick and parks the robot at the origin.</p>
 </li>
 <li>
-<p><a href="omnibot/"><img alt="Omnibot waypoint mission" src="../assets/examples/robots/omnibot.svg#only-light" /><img alt="Omnibot waypoint mission" src="../assets/examples/robots/omnibot-dark.svg#only-dark" /></a></p>
+<p><a href="omnibot/"><img alt="Omnibot waypoint mission" src="../assets/examples/omnibot/omnibot.gif#only-light" /><img alt="Omnibot waypoint mission" src="../assets/examples/omnibot/omnibot-dark.gif#only-dark" /></a></p>
 <p><strong><a href="omnibot/">Omnibot waypoint mission</a></strong></p>
-<p>A disturbance observer and a waypoint ledger that advances through a
-guarded phase.</p>
+<p>An omnidirectional robot visits four waypoints in a constant drift; a disturbance observer compensates the drift.</p>
 </li>
 <li>
-<p><a href="multi_robot/"><img alt="Multi-robot position swap" src="../assets/examples/robots/multi_robot.svg#only-light" /><img alt="Multi-robot position swap" src="../assets/examples/robots/multi_robot-dark.svg#only-dark" /></a></p>
+<p><a href="multi_robot/"><img alt="Multi-robot position swap" src="../assets/examples/multi_robot/multi_robot.gif#only-light" /><img alt="Multi-robot position swap" src="../assets/examples/multi_robot/multi_robot-dark.gif#only-dark" /></a></p>
 <p><strong><a href="multi_robot/">Multi-robot position swap</a></strong></p>
-<p>Three robots swap places across a ring; a safety monitor switches the
-whole fleet to the avoidance phase.</p>
+<p>Three robots swap places across a ring; a safety monitor switches the whole fleet to the avoidance phase.</p>
 </li>
 <li>
-<p><a href="two_inverter_static_droop/"><img alt="Two-inverter microgrid" src="../assets/examples/two_inverter_static_droop/lcl1_capacitor_voltages.svg#only-light" /><img alt="Two-inverter microgrid" src="../assets/examples/two_inverter_static_droop/lcl1_capacitor_voltages-dark.svg#only-dark" /></a></p>
+<p><a href="underwater_vehicle/"><img alt="Underwater vehicle" src="../assets/examples/underwater_vehicle/underwater_vehicle.gif#only-light" /><img alt="Underwater vehicle" src="../assets/examples/underwater_vehicle/underwater_vehicle-dark.gif#only-dark" /></a></p>
+<p><strong><a href="underwater_vehicle/">Underwater vehicle</a></strong></p>
+<p>A vehicle with two thrusters goes around a contaminated zone and surfaces under a boat; guards select the guidance law.</p>
+</li>
+<li>
+<p><a href="two_inverter_static_droop/"><img alt="Two-inverter static droop control" src="../assets/examples/two_inverter_static_droop/two_inverter_static_droop.gif#only-light" /><img alt="Two-inverter static droop control" src="../assets/examples/two_inverter_static_droop/two_inverter_static_droop-dark.gif#only-dark" /></a></p>
 <p><strong><a href="two_inverter_static_droop/">Two-inverter static droop control</a></strong></p>
-<p>A three-phase microgrid with two inverters, LCL filters and droop control.</p>
+<p>A three-phase microgrid with two inverters, LCL filters and droop control under load steps.</p>
 </li>
 </ul>
 </div>
@@ -1691,28 +1808,29 @@ whole fleet to the avoidance phase.</p>
 <div class="grid cards">
 <ul>
 <li>
-<p><a href="rl_td3/"><img alt="TD3 on the pendulum" src="../assets/examples/rl/td3_pendulum.svg#only-light" /><img alt="TD3 on the pendulum" src="../assets/examples/rl/td3_pendulum-dark.svg#only-dark" /></a></p>
+<p><a href="rl_td3/"><img alt="TD3" src="../assets/examples/rl_td3/rl_td3.gif#only-light" /><img alt="TD3" src="../assets/examples/rl_td3/rl_td3-dark.gif#only-dark" /></a></p>
 <p><strong><a href="rl_td3/">TD3</a></strong></p>
-<p>Twin Delayed DDPG in PyTorch and in JAX; the delayed policy update is a
-guarded branch.</p>
+<p>Twin Delayed DDPG in PyTorch and in JAX; the delayed policy update is a guarded branch.</p>
 </li>
 <li>
-<p><a href="rl_sac/"><img alt="SAC on the pendulum" src="../assets/examples/rl/sac_pendulum.svg#only-light" /><img alt="SAC on the pendulum" src="../assets/examples/rl/sac_pendulum-dark.svg#only-dark" /></a></p>
+<p><a href="rl_sac/"><img alt="SAC" src="../assets/examples/rl_sac/rl_sac.gif#only-light" /><img alt="SAC" src="../assets/examples/rl_sac/rl_sac-dark.gif#only-dark" /></a></p>
 <p><strong><a href="rl_sac/">SAC</a></strong></p>
-<p>Soft Actor-Critic; the policy and temperature updates alternate in a
-chain of phases.</p>
+<p>Soft Actor-Critic with automatic entropy temperature.</p>
 </li>
 <li>
-<p><a href="rl_ppo/"><img alt="PPO on the omnibot" src="../assets/examples/rl/ppo_omnibot.svg#only-light" /><img alt="PPO on the omnibot" src="../assets/examples/rl/ppo_omnibot-dark.svg#only-dark" /></a></p>
+<p><a href="rl_ppo/"><img alt="PPO" src="../assets/examples/rl_ppo/rl_ppo.gif#only-light" /><img alt="PPO" src="../assets/examples/rl_ppo/rl_ppo-dark.gif#only-dark" /></a></p>
 <p><strong><a href="rl_ppo/">PPO</a></strong></p>
-<p>Proximal Policy Optimization; the update epochs are a bounded loop
-unrolled into phases.</p>
+<p>Proximal Policy Optimization; the update epochs are a bounded loop unrolled into phases.</p>
 </li>
 <li>
-<p><a href="rl_benchmarks/"><img alt="Learning curves on the seven benchmarks" src="../assets/examples/rl/benchmarks.svg#only-light" /><img alt="Learning curves on the seven benchmarks" src="../assets/examples/rl/benchmarks-dark.svg#only-dark" /></a></p>
+<p><a href="rl_calf/"><img alt="CALF" src="../assets/examples/rl_calf/rl_calf.gif#only-light" /><img alt="CALF" src="../assets/examples/rl_calf/rl_calf-dark.gif#only-dark" /></a></p>
+<p><strong><a href="rl_calf/">CALF</a></strong></p>
+<p>Critic Monotone Envelope on top of TD3: a nominal policy, a critic certificate and a guarded choice of the applied action.</p>
+</li>
+<li>
+<p><a href="rl_benchmarks/"><img alt="Benchmarks" src="../assets/examples/rl_benchmarks/rl_benchmarks.gif#only-light" /><img alt="Benchmarks" src="../assets/examples/rl_benchmarks/rl_benchmarks-dark.gif#only-dark" /></a></p>
 <p><strong><a href="rl_benchmarks/">Benchmarks</a></strong></p>
-<p>The seven control problems of the CALF papers and the runs of the three
-algorithms on them. Start with the <a href="rl/">overview</a>.</p>
+<p>Seven control problems and the runs of the four algorithms on them. Start with the <a href="rl/">overview</a>.</p>
 </li>
 </ul>
 </div>
@@ -1720,21 +1838,19 @@ algorithms on them. Start with the <a href="rl/">overview</a>.</p>
 <div class="grid cards">
 <ul>
 <li>
-<p><a href="ddos_detection/"><img alt="DDoS detection pipeline" src="../assets/examples/ddos_detection/ddos_detection.svg#only-light" /><img alt="DDoS detection pipeline" src="../assets/examples/ddos_detection/ddos_detection-dark.svg#only-dark" /></a></p>
+<p><a href="ddos_detection/"><img alt="DDoS detection and mitigation" src="../assets/examples/ddos_detection/ddos_detection.gif#only-light" /><img alt="DDoS detection and mitigation" src="../assets/examples/ddos_detection/ddos_detection-dark.gif#only-dark" /></a></p>
 <p><strong><a href="ddos_detection/">DDoS detection and mitigation</a></strong></p>
-<p>Flow features, an MLP detector per access point, an LSTM correlator and a
-mitigation phase behind an alarm guard.</p>
+<p>An MLP detector per access point, an LSTM correlator and a mitigation phase behind an alarm guard, on synthetic traffic.</p>
 </li>
 <li>
-<p><a href="cluster_autoscaling/"><img alt="Cluster under load" src="../assets/examples/cluster_autoscaling/cluster_autoscaling.svg#only-light" /><img alt="Cluster under load" src="../assets/examples/cluster_autoscaling/cluster_autoscaling-dark.svg#only-dark" /></a></p>
+<p><a href="cluster_autoscaling/"><img alt="Cluster autoscaling with admission control" src="../assets/examples/cluster_autoscaling/cluster_autoscaling.gif#only-light" /><img alt="Cluster autoscaling with admission control" src="../assets/examples/cluster_autoscaling/cluster_autoscaling-dark.gif#only-dark" /></a></p>
 <p><strong><a href="cluster_autoscaling/">Cluster autoscaling with admission control</a></strong></p>
-<p>A load balancer, workers with bounded queues, an autoscaler and an
-overload controller.</p>
+<p>A load balancer, workers with bounded queues, an autoscaler and an overload controller under a load surge.</p>
 </li>
 <li>
-<p><a href="video_player/"><img alt="Adaptive-bitrate video player" src="../assets/examples/video_player/video_player.svg#only-light" /><img alt="Adaptive-bitrate video player" src="../assets/examples/video_player/video_player-dark.svg#only-dark" /></a></p>
+<p><a href="video_player/"><img alt="Adaptive-bitrate video player" src="../assets/examples/video_player/video_player.gif#only-light" /><img alt="Adaptive-bitrate video player" src="../assets/examples/video_player/video_player-dark.gif#only-dark" /></a></p>
 <p><strong><a href="video_player/">Adaptive-bitrate video player</a></strong></p>
-<p>A discrete feedback loop that drops the quality through a guarded phase.</p>
+<p>A discrete feedback loop that lowers the bitrate through a guarded phase when the buffer would stall.</p>
 </li>
 </ul>
 </div>
@@ -1742,23 +1858,24 @@ overload controller.</p>
 <div class="grid cards">
 <ul>
 <li>
-<p><a href="instance_connect/"><img alt="Instance connections" src="../assets/examples/instance_connect/instance_connect.svg#only-light" /><img alt="Instance connections" src="../assets/examples/instance_connect/instance_connect-dark.svg#only-dark" /></a></p>
+<p><a href="instance_connect/"><img alt="Instance connections" src="../assets/examples/instance_connect/instance_connect.gif#only-light" /><img alt="Instance connections" src="../assets/examples/instance_connect/instance_connect-dark.gif#only-dark" /></a></p>
 <p><strong><a href="instance_connect/">Instance connections</a></strong></p>
-<p>Ports connected after instantiation, for several instances of one node
-class.</p>
+<p>Ports connected after instantiation, for several instances of one node class.</p>
 </li>
 <li>
-<p><a href="xcos_loop_resolving/"><img alt="Algebraic-loop resolution" src="../assets/examples/xcos_loop_resolving/xcos_loop_resolving.svg#only-light" /><img alt="Algebraic-loop resolution" src="../assets/examples/xcos_loop_resolving/xcos_loop_resolving-dark.svg#only-dark" /></a></p>
+<p><a href="xcos_loop_resolving/"><img alt="Xcos algebraic-loop resolution" src="../assets/examples/xcos_loop_resolving/xcos_loop_resolving.gif#only-light" /><img alt="Xcos algebraic-loop resolution" src="../assets/examples/xcos_loop_resolving/xcos_loop_resolving-dark.gif#only-dark" /></a></p>
 <p><strong><a href="xcos_loop_resolving/">Xcos algebraic-loop resolution</a></strong></p>
 <p>The compiler rejects an algebraic loop, and phases resolve it.</p>
 </li>
 <li>
-<p><a href="compile_checks/"><img alt="Bounded loop as a chain of phases" src="../assets/examples/compile_checks/bounded_loop.svg#only-light" /><img alt="Bounded loop as a chain of phases" src="../assets/examples/compile_checks/bounded_loop-dark.svg#only-dark" /></a></p>
+<p><a href="compile_checks/"><img alt="Compile checks" src="../assets/examples/compile_checks/compile_checks.gif#only-light" /><img alt="Compile checks" src="../assets/examples/compile_checks/compile_checks-dark.gif#only-dark" /></a></p>
 <p><strong><a href="compile_checks/">Compile checks</a></strong></p>
 <p>Minimal accepted and rejected models for the conditions C1, C3 and C2*.</p>
 </li>
 </ul>
 </div>
+<h2 id="paper-benchmarks">Paper benchmarks</h2>
+<p>The <a href="paper_benchmarks/">paper benchmarks</a> reproduce the measurements of the paper with pinned versions: the comparison with OpenModelica, the growth to 64 inverters, and the cost of checks and ticks.</p>
 
 
 
